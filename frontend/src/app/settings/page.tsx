@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { EnterpriseSettingsPanel } from "@/components/enterprise-settings-panel";
 import { MigrationAndMcpPanel } from "@/components/migration-and-mcp-panel";
+import { Action1Panel } from "@/components/action1-panel";
 import { Switch } from "@/components/ui/switch";
 import {
   setAdminToken,
@@ -677,6 +678,7 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       )}
+      <Action1Panel />
       <MigrationAndMcpPanel />
       <EnterpriseSettingsPanel />
     </main>

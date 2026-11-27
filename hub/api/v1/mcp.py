@@ -212,6 +212,65 @@ MCP_TOOLS: list[dict[str, Any]] = [
         },
         "annotations": {"readOnlyHint": True},
     },
+    {
+        "name": "action1_list_updates",
+        "description": "List missing OS and third-party software updates plus managed endpoints from the connected Action1 account.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "org_id": {"type": "string", "description": "Optional Action1 organization ID."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "action1_list_vulnerabilities",
+        "description": "List detected CVE vulnerabilities across Action1 managed endpoints (Windows, macOS, Linux).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "org_id": {"type": "string", "description": "Optional Action1 organization ID."},
+                "score": {
+                    "type": "string",
+                    "enum": ["Critical", "High", "Medium", "Low", "All"],
+                    "default": "Critical",
+                },
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+    },
+    {
+        "name": "action1_deploy_updates",
+        "description": "Push OS and third-party software updates immediately via Action1 deploy_update policy instance (requires admin role; auto_reboot defaults to false).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "default": "OpenMeerkat AI Update Push"},
+                "org_id": {"type": "string", "description": "Optional Action1 organization ID."},
+                "endpoint_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Action1 endpoint IDs to update. Leave empty to target ALL endpoints (or group_ids).",
+                },
+                "group_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional Action1 endpoint group IDs to update.",
+                },
+                "auto_reboot": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Whether endpoints should reboot automatically after installing updates.",
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True},
+    },
 ]
 
 MCP_RESOURCES: list[dict[str, Any]] = [
@@ -535,6 +594,62 @@ async def _dispatch_tool(
             include_telemetry=bool(args.get("include_telemetry", False)),
         )
         return _tool_ok(bundle)
+
+    if name in {"action1_list_updates", "action1_list_vulnerabilities", "action1_deploy_updates"}:
+        from hub.api.v1.action1 import get_action1_client
+        from hub.integrations.action1 import Action1Error
+
+        if name == "action1_deploy_updates" and not principal.can(Role.ADMIN):
+            return _tool_err("Forbidden: action1_deploy_updates requires admin role.")
+
+        try:
+            a1 = get_action1_client()
+            if name == "action1_list_updates":
+                limit = int(args.get("limit", 50))
+                org_id = args.get("org_id")
+                updates = await a1.list_missing_updates(org_id, limit=limit)
+                endpoints = await a1.list_endpoints(org_id, limit=limit)
+                return _tool_ok({"updates": updates, "endpoints": endpoints})
+
+            if name == "action1_list_vulnerabilities":
+                vulns = await a1.list_vulnerabilities(
+                    args.get("org_id"),
+                    score=str(args.get("score") or "Critical"),
+                    limit=int(args.get("limit", 50)),
+                )
+                return _tool_ok(vulns)
+
+            if name == "action1_deploy_updates":
+                dep_name = str(args.get("name") or "OpenMeerkat AI Update Push")[:200]
+                endpoint_ids = [str(x) for x in (args.get("endpoint_ids") or [])]
+                group_ids = [str(x) for x in (args.get("group_ids") or [])]
+                auto_reboot = bool(args.get("auto_reboot", False))
+                result = await a1.deploy_updates(
+                    org_id=args.get("org_id"),
+                    name=dep_name,
+                    endpoint_ids=endpoint_ids,
+                    group_ids=group_ids,
+                    auto_reboot=auto_reboot,
+                )
+                await remote_repo.append_audit(
+                    session,
+                    tenant_id=tenant_id,
+                    actor=f"mcp:{principal.label}",
+                    action="mcp.action1.deploy_updates",
+                    target_type="action1_org",
+                    target_id=result["org_id"],
+                    details={
+                        "name": dep_name,
+                        "targets": result["targets"],
+                        "auto_reboot": auto_reboot,
+                    },
+                )
+                await session.commit()
+                return _tool_ok(result)
+        except Action1Error as exc:
+            return _tool_err(str(exc))
+        except HTTPException as exc:
+            return _tool_err(str(exc.detail))
 
     return _tool_err(f"Unknown tool: {name}")
 

@@ -124,6 +124,12 @@ class Settings(BaseSettings):
     # --- Built-in Model Context Protocol (MCP) AI Server ---------------
     mcp_enabled: bool = True
 
+    # --- Action1 Patch Management & Vulnerability Remediation ----------
+    action1_region: str = "NorthAmerica"  # NorthAmerica | NA-2 | Europe | UK | Australia
+    action1_client_id: str = ""
+    action1_client_secret: str = ""
+    action1_org_id: str = ""
+
     # --- Native / single-process static UI ----------------------------
     # Optional path to a pre-built static dashboard directory served at `/`
     # after `/api/*` routes for zero-Docker single-process deployments.

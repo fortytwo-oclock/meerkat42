@@ -58,6 +58,9 @@ For self-hosted deployments, replace `https://app.openmeerkat.com` with your Hub
 | `run_node_command` | Admin+ | Queue allowlisted Docker/Proxmox/ping remote commands with audit logging |
 | `get_command_status` | Admin+ | Inspect status and output of a dispatched command |
 | `export_workspace` | Admin+ | Generate a sanitized `openmeerkat_export_v1` migration bundle |
+| `action1_list_updates` | Viewer+ | List missing OS/software updates and managed endpoints via Action1 API v3.0 |
+| `action1_list_vulnerabilities` | Viewer+ | List Action1 CVE vulnerability findings (filtered by CVSS severity) |
+| `action1_deploy_updates` | Admin+ | Push an audited on-demand Action1 `deploy_update` policy instance (auto-reboot off by default) |
 
 ## Available Resources
 

@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from hub.api.v1 import (
+    action1,
     alerts,
     agent_tokens,
     auth,
@@ -40,3 +41,4 @@ api_router.include_router(vault.router, tags=["vault"])
 api_router.include_router(metrics.router, tags=["metrics"])
 api_router.include_router(migration.router, tags=["migration-and-fleet"])
 api_router.include_router(mcp.router, tags=["mcp"])
+api_router.include_router(action1.router, tags=["action1"])

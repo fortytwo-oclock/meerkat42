@@ -539,6 +539,39 @@ export const api = {
       tools: string[];
       resources: string[];
     }>(`/api/v1/mcp/manifest`),
+
+  action1Status: () =>
+    j<{
+      configured: boolean;
+      region: string;
+      default_org_id: string | null;
+      supported_regions: string[];
+    }>(`/api/v1/integrations/action1/status`),
+  action1Endpoints: () =>
+    j<{ org_id: string; total: number; items: Record<string, unknown>[] }>(
+      `/api/v1/integrations/action1/endpoints`,
+    ),
+  action1Updates: () =>
+    j<{ org_id: string; total: number; items: Record<string, unknown>[] }>(
+      `/api/v1/integrations/action1/updates`,
+    ),
+  action1Vulnerabilities: (score = "Critical") =>
+    j<{ org_id: string; total: number; items: Record<string, unknown>[] }>(
+      `/api/v1/integrations/action1/vulnerabilities?score=${encodeURIComponent(score)}`,
+    ),
+  action1DeployUpdates: (body: {
+    name?: string;
+    endpoint_ids?: string[];
+    group_ids?: string[];
+    auto_reboot?: boolean;
+  }) =>
+    j<{ ok: boolean; org_id: string; deployment: Record<string, unknown> }>(
+      `/api/v1/integrations/action1/deploy-updates`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
 };
 
 export function wsUrl(path: string): string {
