@@ -1,13 +1,39 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Laptop, Monitor, Server, Smartphone } from "lucide-react";
+import { Check, Copy, Download, Laptop, Monitor, Server, Smartphone } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, wsUrl, type Group } from "@/lib/api";
 
 type TabKey = "linux" | "macos" | "windows" | "mobile";
+
+const RELEASE_BASE = "https://github.com/fortytwo-oclock/meerkat42/releases/latest/download";
+const RELEASES_PAGE = "https://github.com/fortytwo-oclock/meerkat42/releases";
+
+const DOWNLOADS_BY_TAB: Record<TabKey, { label: string; href: string; primary?: boolean }[]> = {
+  linux: [
+    { label: "Linux x86-64 (amd64)", href: `${RELEASE_BASE}/meerkat-agent-linux-amd64`, primary: true },
+    { label: "Linux ARM64 (Pi / Graviton)", href: `${RELEASE_BASE}/meerkat-agent-linux-arm64` },
+    { label: "Linux ARMv7", href: `${RELEASE_BASE}/meerkat-agent-linux-armv7` },
+    { label: "SHA256SUMS", href: `${RELEASE_BASE}/SHA256SUMS` },
+  ],
+  macos: [
+    { label: "macOS Apple Silicon (arm64)", href: `${RELEASE_BASE}/meerkat-agent-darwin-arm64`, primary: true },
+    { label: "macOS Intel (amd64)", href: `${RELEASE_BASE}/meerkat-agent-darwin-amd64` },
+    { label: "All Releases & Mac App", href: RELEASES_PAGE },
+  ],
+  windows: [
+    { label: "Windows x64 (.exe)", href: `${RELEASE_BASE}/meerkat-agent-windows-amd64.exe`, primary: true },
+    { label: "Windows ARM64 (.exe)", href: `${RELEASE_BASE}/meerkat-agent-windows-arm64.exe` },
+    { label: "All Releases", href: RELEASES_PAGE },
+  ],
+  mobile: [
+    { label: "Apps & Store Rollout", href: "https://openmeerkat.com/#apps", primary: true },
+    { label: "GitHub Releases (APK / Beta)", href: RELEASES_PAGE },
+  ],
+};
 
 export function AddDeviceModal({
   open,
@@ -19,6 +45,7 @@ export function AddDeviceModal({
   groups: Group[];
 }) {
   const [tab, setTab] = useState<TabKey>("linux");
+  const [linuxClass, setLinuxClass] = useState<"server" | "workstation">("server");
   const [groupSlug, setGroupSlug] = useState(groups[0]?.slug ?? "default");
   const [token, setToken] = useState("");
   const [minting, setMinting] = useState(false);
@@ -28,7 +55,7 @@ export function AddDeviceModal({
   const streamUrl =
     typeof window !== "undefined"
       ? wsUrl("/api/v1/agent/stream")
-      : "wss://hub.example.com/api/v1/agent/stream";
+      : "wss://app.openmeerkat.com/api/v1/agent/stream";
   const effectiveToken = token.trim() || "<YOUR_ENROLLMENT_TOKEN>";
   const effectiveGroup = groupSlug || "default";
 
@@ -55,22 +82,26 @@ export function AddDeviceModal({
   function commandForTab(): string {
     if (tab === "linux") {
       return [
-        `# Native binary (Linux x86-64 / ARM64 / ARMv7):`,
+        `# 1. Install the Linux client (auto-detects amd64 / arm64 / armv7):`,
+        `curl -fsSL https://meerkatnode.com/agent.sh | sudo bash`,
+        ``,
+        `# 2. Enroll & install as a systemd service:`,
         `export HUB_URL="${streamUrl}"`,
         `export AUTH_TOKEN="${effectiveToken}"`,
         `export CLIENT_GROUP="${effectiveGroup}"`,
-        `export DEVICE_CLASS="server"`,
-        `sudo -E ./control-plane-agent-linux-amd64 service install`,
+        `export DEVICE_CLASS="${linuxClass}"`,
+        `sudo -E /usr/local/bin/meerkat-agent service install`,
       ].join("\n");
     }
     if (tab === "macos") {
       return [
-        `# macOS Workstation (Apple Silicon or Intel):`,
+        `# After downloading the macOS binary above:`,
+        `chmod +x ./meerkat-agent-darwin-arm64`,
         `export HUB_URL="${streamUrl}"`,
         `export AUTH_TOKEN="${effectiveToken}"`,
         `export CLIENT_GROUP="${effectiveGroup}"`,
         `export DEVICE_CLASS="workstation"`,
-        `sudo -E ./control-plane-agent-darwin-arm64 service install`,
+        `sudo -E ./meerkat-agent-darwin-arm64 service install`,
       ].join("\n");
     }
     if (tab === "windows") {
@@ -80,12 +111,12 @@ export function AddDeviceModal({
         `$env:AUTH_TOKEN="${effectiveToken}"`,
         `$env:CLIENT_GROUP="${effectiveGroup}"`,
         `$env:DEVICE_CLASS="workstation"`,
-        `.\\control-plane-agent-windows-amd64.exe service render`,
+        `.\\meerkat-agent-windows-amd64.exe service render`,
       ].join("\n");
     }
     const pairUri = `meerkat42://enroll?hub=${encodeURIComponent(streamUrl)}&token=${encodeURIComponent(effectiveToken)}&group=${encodeURIComponent(effectiveGroup)}`;
     return [
-      `# Meerkat42 Mobile / Store App Pairing URI (iOS, Android, Mac, Windows):`,
+      `# OpenMeerkat Mobile / Store App Pairing URI (iOS, Android, Mac, Windows):`,
       pairUri,
     ].join("\n");
   }
@@ -101,11 +132,13 @@ export function AddDeviceModal({
   }
 
   const tabs: { key: TabKey; label: string; icon: typeof Server }[] = [
-    { key: "linux", label: "Linux Server", icon: Server },
+    { key: "linux", label: "Linux (Server / Desktop)", icon: Server },
     { key: "macos", label: "macOS", icon: Laptop },
     { key: "windows", label: "Windows PC", icon: Monitor },
     { key: "mobile", label: "Mobile / Store App", icon: Smartphone },
   ];
+
+  const downloads = DOWNLOADS_BY_TAB[tab];
 
   return (
     <Dialog open={open} onClose={onClose}>
@@ -114,7 +147,7 @@ export function AddDeviceModal({
           <div>
             <h2 className="text-base font-semibold">Add Device</h2>
             <p className="text-xs text-muted-foreground">
-              Connect a server, workstation, or mobile device to this Hub.
+              Download the OpenMeerkat client and connect a server, computer, or mobile device.
             </p>
           </div>
         </div>
@@ -132,6 +165,55 @@ export function AddDeviceModal({
               {label}
             </button>
           ))}
+        </div>
+
+        <div className="space-y-1.5 rounded-md border bg-muted/30 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+              <Download className="h-3.5 w-3.5" />
+              Download client
+            </span>
+            {tab === "linux" && (
+              <div className="inline-flex rounded-md border bg-background p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setLinuxClass("server")}
+                  className={`rounded px-2 py-0.5 font-medium ${
+                    linuxClass === "server" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  }`}
+                >
+                  Server
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLinuxClass("workstation")}
+                  className={`rounded px-2 py-0.5 font-medium ${
+                    linuxClass === "workstation" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  }`}
+                >
+                  Desktop
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {downloads.map((item) => (
+              <a
+                key={item.label}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  item.primary
+                    ? "border-primary bg-primary text-primary-foreground hover:opacity-90"
+                    : "border-input bg-background hover:bg-muted"
+                }`}
+              >
+                <Download className="h-3 w-3" />
+                {item.label}
+              </a>
+            ))}
+          </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
