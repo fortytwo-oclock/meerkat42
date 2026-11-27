@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mdm_hub_url_title">OpenMeerkat Hub URL</string>
+    <string name="mdm_hub_url_desc">Base URL of the organization\'s OpenMeerkat Hub (e.g. https://app.openmeerkat.com).</string>
+    <string name="mdm_enroll_token_title">Agent Enrollment Token</string>
+    <string name="mdm_enroll_token_desc">Tenant and room-scoped agent enrollment token (cpa_...) for zero-touch device onboarding.</string>
+    <string name="mdm_client_group_title">Room / Client Group</string>
+    <string name="mdm_client_group_desc">Target room or client group slug for enrolled Android devices.</string>
+    <string name="mdm_lock_server_title">Lock Hub Configuration</string>
+    <string name="mdm_lock_server_desc">Prevent end users from modifying the configured Hub URL or enrollment token.</string>
+    <string name="mdm_device_tracking_title">Enable Enterprise Device Tracking</string>
+    <string name="mdm_device_tracking_desc">Allow periodic location check-ins when location permission is granted.</string>
+</resources>
