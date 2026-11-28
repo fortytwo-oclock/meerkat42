@@ -104,4 +104,27 @@ class HubClient {
     });
     return json['id'] as String? ?? '';
   }
+
+  Future<({String token, String tenantName, String tenantSlug, String email})>
+      loginWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final json = await _request('POST', '/api/v1/auth/login', body: {
+      'email': email.trim(),
+      'password': password,
+    });
+    final token = json['token'] as String? ?? '';
+    if (token.isEmpty) {
+      throw HubApiException(500, 'Hub did not return an auth token');
+    }
+    final tenant = json['tenant'] as Map<String, dynamic>? ?? const {};
+    final user = json['user'] as Map<String, dynamic>? ?? const {};
+    return (
+      token: token,
+      tenantName: tenant['name'] as String? ?? 'OpenMeerkat Workspace',
+      tenantSlug: tenant['slug'] as String? ?? 'default',
+      email: user['email'] as String? ?? email.trim(),
+    );
+  }
 }

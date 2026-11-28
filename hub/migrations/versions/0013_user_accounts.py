@@ -29,10 +29,9 @@ def upgrade() -> None:
         sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("last_login_at", sa.DateTime(timezone=True), nullable=True),
-        sa.UniqueConstraint("email", name="uq_user_accounts_email"),
     )
     op.create_index("ix_user_accounts_tenant_id", "user_accounts", ["tenant_id"])
-    op.create_index("ix_user_accounts_email", "user_accounts", ["email"])
+    op.create_index("ix_user_accounts_email", "user_accounts", ["email"], unique=True)
 
 
 def downgrade() -> None:

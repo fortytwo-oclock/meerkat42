@@ -5,6 +5,12 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      attach_to_release:
+        description: "Optional GitHub Release tag to attach the built Android APK (e.g. v2.0.0-beta.1)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -180,8 +186,29 @@ jobs:
           storeFile=upload-keystore.jks
           EOF
       - run: flutter pub get
+      - run: flutter build apk --release
       - run: flutter build appbundle --release
+      - name: Package sideloadable Android APK & checksum
+        run: |
+          mkdir -p dist/android
+          cp build/app/outputs/flutter-apk/app-release.apk dist/android/openmeerkat-android.apk
+          cp build/app/outputs/bundle/release/app-release.aab dist/android/openmeerkat-android.aab
+          (cd dist/android && sha256sum openmeerkat-android.apk > openmeerkat-android.apk.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmeerkat-android-apk
+          path: apps/meerkat_app/dist/android/openmeerkat-android.apk*
       - uses: actions/upload-artifact@v4
         with:
           name: meerkat42-android-aab
-          path: apps/meerkat_app/build/app/outputs/bundle/release/*.aab
+          path: apps/meerkat_app/dist/android/openmeerkat-android.aab
+      - name: Attach Android APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.attach_to_release != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ inputs.attach_to_release || github.ref_name }}
+        run: |
+          gh release upload "$TARGET_TAG" \
+            dist/android/openmeerkat-android.apk \
+            dist/android/openmeerkat-android.apk.sha256 \
+            --clobber

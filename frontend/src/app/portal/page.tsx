@@ -587,6 +587,34 @@ export default function PortalPage() {
               </a>
             </CardContent>
           </Card>
+
+          <Card className="md:col-span-2">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Server className="h-4 w-4 text-emerald-400" />
+                Android Management App &amp; Installable Mobile PWA
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Monitor your fleet, acknowledge alerts, and optionally track your phone from anywhere. Install the
+                full-screen web app directly from Chrome or Safari, or sideload the native Android APK.
+              </p>
+            </CardHeader>
+            <CardContent className="flex flex-wrap items-center gap-3 text-xs">
+              <a
+                href="https://github.com/fortytwo-oclock/meerkat42/releases/latest/download/openmeerkat-android.apk"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground hover:opacity-90"
+              >
+                Download Android APK
+                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+              </a>
+              <span className="text-muted-foreground">
+                Or tap <strong>Install App</strong> / <strong>Add to Home Screen</strong> in your mobile browser for the
+                zero-install PWA.
+              </span>
+            </CardContent>
+          </Card>
         </div>
       )}
 

@@ -17,7 +17,7 @@ class MeerkatShell extends StatefulWidget {
 class _MeerkatShellState extends State<MeerkatShell> {
   int _selectedIndex = 0;
   HubConnectionConfig _config = const HubConnectionConfig(
-    hubBaseUrl: 'http://localhost:8080',
+    hubBaseUrl: 'https://app.openmeerkat.com',
     operatorToken: '',
   );
   final ManagedConfigService _mdmService = ManagedConfigService();
@@ -29,9 +29,13 @@ class _MeerkatShellState extends State<MeerkatShell> {
   List<EnterpriseFeatureStatus> _enterpriseFeatures = const [];
   String _activeTier = 'community';
   bool _loading = false;
+  bool _signingIn = false;
+  String? _signedInLabel;
   String? _error;
 
-  final _hubUrlCtrl = TextEditingController(text: 'http://localhost:8080');
+  final _hubUrlCtrl = TextEditingController(text: 'https://app.openmeerkat.com');
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
   final _operatorTokenCtrl = TextEditingController();
   final _enrollTokenCtrl = TextEditingController();
   final _groupCtrl = TextEditingController(text: 'default');
@@ -65,6 +69,8 @@ class _MeerkatShellState extends State<MeerkatShell> {
   void dispose() {
     _agent.stop();
     _hubUrlCtrl.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
     _operatorTokenCtrl.dispose();
     _enrollTokenCtrl.dispose();
     _groupCtrl.dispose();
@@ -143,6 +149,57 @@ class _MeerkatShellState extends State<MeerkatShell> {
       );
     });
     _refreshAll();
+  }
+
+  Future<void> _signInWithPassword() async {
+    final hubUrl = _hubUrlCtrl.text.trim().isEmpty
+        ? 'https://app.openmeerkat.com'
+        : _hubUrlCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    if (email.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter your email and password to sign in.')),
+      );
+      return;
+    }
+    setState(() {
+      _signingIn = true;
+      _error = null;
+    });
+    try {
+      final client = HubClient(
+        config: HubConnectionConfig(hubBaseUrl: hubUrl, operatorToken: ''),
+      );
+      final res = await client.loginWithPassword(email: email, password: password);
+      if (!mounted) return;
+      setState(() {
+        _config = _config.copyWith(
+          hubBaseUrl: hubUrl,
+          operatorToken: res.token,
+        );
+        _hubUrlCtrl.text = hubUrl;
+        _operatorTokenCtrl.text = res.token;
+        _signedInLabel = '${res.tenantName} (${res.email})';
+        _passwordCtrl.clear();
+        _selectedIndex = 0;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Signed in to ${res.tenantName}')),
+      );
+      await _refreshAll();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Sign-in failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _signingIn = false;
+        });
+      }
+    }
   }
 
   Future<void> _toggleAgent(bool enabled) async {
@@ -448,6 +505,65 @@ class _MeerkatShellState extends State<MeerkatShell> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Sign In to OpenMeerkat Cloud',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _signedInLabel != null
+                      ? 'Signed in as $_signedInLabel'
+                      : 'Sign in with your OpenMeerkat Cloud or Dedicated Box account.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _hubUrlCtrl,
+                  enabled: !_config.lockedByMdm && !_signingIn,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Hub URL',
+                    hintText: 'https://app.openmeerkat.com',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _emailCtrl,
+                  enabled: !_signingIn,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Account Email',
+                    hintText: 'you@example.com',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _passwordCtrl,
+                  enabled: !_signingIn,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Password',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: _signingIn ? null : _signInWithPassword,
+                  child: Text(_signingIn ? 'Signing in…' : 'Sign In'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
