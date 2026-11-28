@@ -167,25 +167,104 @@ async def create_checkout(
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
+
+    customer_email = req.customer_email
+    if not customer_email:
+        from sqlalchemy import select
+        from hub.models import UserAccount
+
+        row = await session.execute(
+            select(UserAccount.email)
+            .where(UserAccount.tenant_id == tenant_id, UserAccount.is_active.is_(True))
+            .limit(1)
+        )
+        customer_email = row.scalar_one_or_none()
+
     subscription = await billing_repo.get_subscription_for_tenant(session, tenant_id)
+    idem = _idempotency_key(idempotency_key)
+
+    # If the tenant already has an active Stripe subscription, switch its plan
+    # in-place with automatic proration instead of creating a duplicate subscription.
+    if (
+        subscription is not None
+        and subscription.status in {"active", "trialing"}
+        and subscription.stripe_subscription_id
+    ):
+        if subscription.stripe_product_id == req.product_id:
+            return {
+                "url": None,
+                "upgraded": False,
+                "already_active": True,
+                "tier": plan.get("tier"),
+                "subscription_id": subscription.stripe_subscription_id,
+            }
+        try:
+            live_sub = await stripe.get_subscription(subscription.stripe_subscription_id)
+            live_status = str(live_sub.get("status", ""))
+            items = ((live_sub.get("items") or {}).get("data") or [])
+            if live_status in {"active", "trialing"} and items and items[0].get("id"):
+                updated_sub = await stripe.update_subscription_price(
+                    subscription_id=subscription.stripe_subscription_id,
+                    item_id=str(items[0]["id"]),
+                    price_id=str(plan["price_id"]),
+                    idempotency_key=idem,
+                    proration_behavior="create_prorations",
+                )
+                subscription.stripe_product_id = req.product_id
+                subscription.status = str(updated_sub.get("status") or live_status)
+                subscription.cancel_at_period_end = False
+                # Immediately update the tenant's active license if signing key is configured;
+                # Stripe's customer.subscription.updated webhook will also reconcile idempotently.
+                if settings.license_signing_private_key:
+                    from datetime import timedelta
+                    from hub.billing.issuer import issue_license
+                    from hub.repositories import licenses as license_repo
+
+                    period_end = subscription.current_period_end or (
+                        datetime.now(timezone.utc) + timedelta(days=31)
+                    )
+                    token, claims = issue_license(
+                        settings.license_signing_private_key,
+                        subject=tenant.id,
+                        customer_name=tenant.name,
+                        plan=plan,
+                        expires_at=period_end,
+                        expected_public_key_b64=settings.ed25519_public_key,
+                    )
+                    await license_repo.set_active(
+                        session, tenant.id, raw_token=token, claims=claims
+                    )
+                await session.commit()
+                return {
+                    "url": None,
+                    "upgraded": True,
+                    "already_active": False,
+                    "tier": plan.get("tier"),
+                    "subscription_id": subscription.stripe_subscription_id,
+                }
+        except StripeAPIError as exc:
+            if exc.status_code not in {400, 404}:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+            # Existing subscription is no longer active on Stripe; fall through to fresh checkout.
+
     try:
         stripe_session = await stripe.create_checkout_session(
             price_id=str(plan["price_id"]),
             tenant_id=tenant.id,
             tenant_slug=tenant.slug,
             customer_name=tenant.name,
-            customer_email=req.customer_email,
+            customer_email=customer_email,
             stripe_customer_id=(subscription.stripe_customer_id if subscription else None),
             success_url=_redirect_url(settings.billing_success_url),
             cancel_url=_redirect_url(settings.billing_cancel_url),
-            idempotency_key=_idempotency_key(idempotency_key),
+            idempotency_key=idem,
         )
     except StripeAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     url = stripe_session.get("url")
     if not isinstance(url, str) or not url.startswith("https://checkout.stripe.com/"):
         raise HTTPException(status_code=502, detail="Stripe returned an invalid Checkout URL")
-    return {"url": url}
+    return {"url": url, "upgraded": False}
 
 
 @router.post("/billing/portal")

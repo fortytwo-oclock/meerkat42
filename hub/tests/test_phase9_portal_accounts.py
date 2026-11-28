@@ -135,5 +135,121 @@ class CustomerPortalAuthTest(unittest.TestCase):
             ) = saved
 
 
+class BillingUpgradeProrationTest(unittest.TestCase):
+    def test_checkout_upgrades_active_subscription_in_place_and_ignores_stale_cancel(self) -> None:
+        import asyncio
+        import httpx
+        from hub.api.v1.billing import get_stripe_gateway
+        from hub.billing.gateway import StripeGateway
+        from hub.db.session import session_scope
+        from hub.repositories import billing as billing_repo
+
+        settings = get_settings()
+        saved = (
+            settings.admin_token,
+            settings.background_workers_enabled,
+            settings.stripe_secret_key,
+            settings.stripe_product_plans_json,
+        )
+        settings.admin_token = "root-owner-billing-p9"
+        settings.background_workers_enabled = False
+        settings.stripe_secret_key = "sk_test_mock"
+        settings.stripe_product_plans_json = (
+            '{"prod_home":{"price_id":"price_home","tier":"home","max_nodes":10,"features":["alerts"]},'
+            '"prod_team":{"price_id":"price_team","tier":"team","max_nodes":100,"features":["alerts"]}}'
+        )
+
+        recorded: list[tuple[str, str, str]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            recorded.append((request.method, request.url.path, request.content.decode()))
+            if request.method == "GET" and request.url.path.endswith("/subscriptions/sub_active_1"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "sub_active_1",
+                        "status": "active",
+                        "items": {"data": [{"id": "si_item_1", "price": {"id": "price_home"}}]},
+                    },
+                )
+            if request.method == "POST" and request.url.path.endswith("/subscriptions/sub_active_1"):
+                return httpx.Response(
+                    200,
+                    json={"id": "sub_active_1", "status": "active"},
+                )
+            return httpx.Response(404, json={"error": "unexpected"})
+
+        mock_gw = StripeGateway("sk_test_mock", transport=httpx.MockTransport(handler))
+        app.dependency_overrides[get_stripe_gateway] = lambda: mock_gw
+        try:
+            with patch("hub.api.v1.auth.send_transactional_email", return_value=False):
+                with TestClient(app) as client:
+                    reg = client.post(
+                        "/api/v1/auth/register",
+                        json={"email": "upgrade-test@example.org", "password": "StrongPassword123!"},
+                    )
+                    self.assertEqual(reg.status_code, 201, reg.text)
+                    tenant_id = reg.json()["tenant"]["id"]
+                    headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+
+                    async def _seed_and_check_stale() -> bool:
+                        async with session_scope() as session:
+                            await billing_repo.upsert_subscription(
+                                session,
+                                tenant_id=tenant_id,
+                                customer_id="cus_1",
+                                subscription_id="sub_active_1",
+                                product_id="prod_home",
+                                status="active",
+                                customer_email="upgrade-test@example.org",
+                                current_period_end=None,
+                                cancel_at_period_end=False,
+                                event_created=100,
+                            )
+                            # Stale cancellation from an older superseded sub must be ignored
+                            _, applied = await billing_repo.upsert_subscription(
+                                session,
+                                tenant_id=tenant_id,
+                                customer_id="cus_1",
+                                subscription_id="sub_old_superseded",
+                                product_id="prod_home",
+                                status="canceled",
+                                customer_email="upgrade-test@example.org",
+                                current_period_end=None,
+                                cancel_at_period_end=False,
+                                event_created=200,
+                            )
+                            return applied
+
+                    self.assertFalse(asyncio.run(_seed_and_check_stale()))
+
+                    # Calling checkout while active switches plan in-place without Checkout Session
+                    up = client.post(
+                        "/api/v1/billing/checkout",
+                        json={"product_id": "prod_team"},
+                        headers=headers,
+                    )
+                    self.assertEqual(up.status_code, 200, up.text)
+                    self.assertTrue(up.json()["upgraded"])
+                    self.assertIsNone(up.json()["url"])
+                    self.assertEqual(up.json()["tier"], "team")
+                    self.assertFalse(
+                        any("checkout/sessions" in path for _, path, _ in recorded),
+                        "Must NOT create a duplicate Checkout Session when an active subscription exists",
+                    )
+                    post_bodies = [body for m, path, body in recorded if m == "POST" and "sub_active_1" in path]
+                    self.assertEqual(len(post_bodies), 1)
+                    self.assertIn("price_team", post_bodies[0])
+                    self.assertIn("create_prorations", post_bodies[0])
+        finally:
+            app.dependency_overrides.pop(get_stripe_gateway, None)
+            (
+                settings.admin_token,
+                settings.background_workers_enabled,
+                settings.stripe_secret_key,
+                settings.stripe_product_plans_json,
+            ) = saved
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -642,7 +642,13 @@ export const api = {
     }>(`/api/v1/auth/portal`),
 
   createBillingCheckout: (product_id: string, customer_email?: string) =>
-    j<{ url: string }>(`/api/v1/billing/checkout`, {
+    j<{
+      url?: string | null;
+      upgraded?: boolean;
+      already_active?: boolean;
+      tier?: string;
+      subscription_id?: string;
+    }>(`/api/v1/billing/checkout`, {
       method: "POST",
       body: JSON.stringify({ product_id, customer_email }),
     }),

@@ -29,6 +29,7 @@ export default function PortalPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [billingErr, setBillingErr] = useState<string | null>(null);
+  const [billingMsg, setBillingMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,11 +49,24 @@ export default function PortalPage() {
   async function startCheckout(productId: string) {
     setBusyPlan(productId);
     setBillingErr(null);
+    setBillingMsg(null);
     try {
-      const { url } = await api.createBillingCheckout(productId);
-      window.location.href = url;
+      const res = await api.createBillingCheckout(productId);
+      if (res.url) {
+        window.location.href = res.url;
+        return;
+      }
+      if (res.upgraded) {
+        setBillingMsg(
+          `Switched your existing Stripe subscription to ${res.tier ?? "the new plan"} with automatic proration (no duplicate subscription created).`,
+        );
+        await load();
+      } else if (res.already_active) {
+        setBillingMsg("That plan is already active on your subscription.");
+      }
     } catch (e) {
-      setBillingErr(e instanceof Error ? e.message : "Unable to start Stripe checkout.");
+      setBillingErr(e instanceof Error ? e.message : "Unable to update Stripe subscription.");
+    } finally {
       setBusyPlan(null);
     }
   }
@@ -219,6 +233,11 @@ export default function PortalPage() {
             </p>
           </CardHeader>
           <CardContent className="space-y-3">
+            {billingMsg && (
+              <p className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                {billingMsg}
+              </p>
+            )}
             {billingErr && (
               <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                 {billingErr}
@@ -257,8 +276,12 @@ export default function PortalPage() {
                       {isCurrent
                         ? "Active Plan"
                         : busyPlan === plan.product_id
-                          ? "Redirecting…"
-                          : `Upgrade to ${meta.title}`}
+                          ? data.billing.has_subscription
+                            ? "Switching…"
+                            : "Redirecting…"
+                          : data.billing.has_subscription
+                            ? `Switch to ${meta.title}`
+                            : `Upgrade to ${meta.title}`}
                     </Button>
                   </div>
                 );

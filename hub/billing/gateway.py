@@ -86,6 +86,54 @@ class StripeGateway:
             data["customer_email"] = customer_email
         return await self._post("checkout/sessions", data, idempotency_key)
 
+    async def _get(self, path: str) -> dict[str, Any]:
+        if not self.secret_key:
+            raise StripeAPIError(503)
+        headers = {"Authorization": f"Bearer {self.secret_key}"}
+        try:
+            async with httpx.AsyncClient(
+                timeout=15.0, transport=self.transport
+            ) as client:
+                response = await client.get(
+                    f"{self.base_url}/{path.lstrip('/')}", headers=headers
+                )
+        except httpx.HTTPError as exc:
+            raise StripeAPIError(502) from exc
+        if response.status_code < 200 or response.status_code >= 300:
+            raise StripeAPIError(
+                response.status_code, response.headers.get("Request-Id")
+            )
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise StripeAPIError(502, response.headers.get("Request-Id")) from exc
+        if not isinstance(body, dict):
+            raise StripeAPIError(502, response.headers.get("Request-Id"))
+        return body
+
+    async def get_subscription(self, subscription_id: str) -> dict[str, Any]:
+        return await self._get(f"subscriptions/{subscription_id}")
+
+    async def update_subscription_price(
+        self,
+        *,
+        subscription_id: str,
+        item_id: str,
+        price_id: str,
+        idempotency_key: str,
+        proration_behavior: str = "create_prorations",
+    ) -> dict[str, Any]:
+        return await self._post(
+            f"subscriptions/{subscription_id}",
+            {
+                "items[0][id]": item_id,
+                "items[0][price]": price_id,
+                "proration_behavior": proration_behavior,
+                "cancel_at_period_end": "false",
+            },
+            idempotency_key,
+        )
+
     async def create_portal_session(
         self,
         *,

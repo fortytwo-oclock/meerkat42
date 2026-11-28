@@ -54,6 +54,14 @@ async def upsert_subscription(
         session.add(subscription)
     elif subscription.tenant_id != tenant_id:
         raise ValueError("Stripe subscription is already assigned to another tenant")
+    elif (
+        subscription.stripe_subscription_id
+        and subscription.stripe_subscription_id != subscription_id
+        and subscription.status in {"active", "trialing"}
+        and status not in {"active", "trialing"}
+    ):
+        # Canceling an older superseded subscription must not downgrade a newer active one.
+        return subscription, False
     elif event_created < subscription.last_event_created:
         return subscription, False
     subscription.stripe_customer_id = customer_id
