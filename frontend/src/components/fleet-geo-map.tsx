@@ -151,24 +151,49 @@ export function FleetGeoMap({
   onClickRef.current = onMapClick;
 
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [mapReadyTick, setMapReadyTick] = useState(0);
   const [styleTick, setStyleTick] = useState(0);
+
+  // Compute initial center if a located node is already available on mount (e.g. /nodes/[id])
+  const initialLocRef = useRef<{ lon: number; lat: number } | null>(null);
+  if (!initialLocRef.current) {
+    const firstLocated = nodes.find(
+      (n) =>
+        n.last_location &&
+        typeof n.last_location.lat === "number" &&
+        typeof n.last_location.lon === "number",
+    );
+    if (firstLocated?.last_location) {
+      initialLocRef.current = {
+        lon: firstLocated.last_location.lon,
+        lat: firstLocated.last_location.lat,
+      };
+    }
+  }
 
   // Initialize MapLibre GL map once with OpenFreeMap vector tiles
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+    const container = containerRef.current;
+    if (!container || mapRef.current) return;
 
+    const initLoc = initialLocRef.current;
     const map = new maplibregl.Map({
-      container: containerRef.current,
+      container,
       style: OPENFREEMAP_STYLES.dark,
-      center: [-98.35, 39.5],
-      zoom: 3.6,
+      center: initLoc ? [initLoc.lon, initLoc.lat] : [-98.35, 39.5],
+      zoom: initLoc ? 13 : 3.6,
       attributionControl: { compact: true },
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
 
-    map.on("style.load", () => {
+    const markStyleReady = () => {
       styleReadyRef.current = true;
       setStyleTick((t) => t + 1);
+    };
+    map.on("style.load", markStyleReady);
+    map.on("load", () => {
+      map.resize();
+      markStyleReady();
     });
 
     map.on("click", (ev) => {
@@ -177,9 +202,19 @@ export function FleetGeoMap({
       }
     });
 
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => {
+        map.resize();
+      });
+      ro.observe(container);
+    }
+
     mapRef.current = map;
+    setMapReadyTick((t) => t + 1);
 
     return () => {
+      ro?.disconnect();
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
       map.remove();
@@ -199,30 +234,19 @@ export function FleetGeoMap({
     map.setStyle(OPENFREEMAP_STYLES[theme]);
   }, [theme]);
 
-  // Render overlays (geofences, accuracy rings, preview circle, trail, markers)
+  // 1. Render DOM markers & fit bounds immediately (does NOT depend on vector style load!)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleReadyRef.current) return;
+    if (!map) return;
 
-    // Clear old DOM markers
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
     const boundsCoords: [number, number][] = [];
 
-    // 1. GeoJSON circles (Places geofences + accuracy rings)
-    const circleFeatures: GeoJSON.Feature<GeoJSON.Polygon>[] = [];
+    // Place center labels
     for (const z of geofences) {
       const color = z.severity === "CRITICAL" ? "#ef4444" : "#10b981";
-      circleFeatures.push({
-        type: "Feature",
-        properties: { color, fillOpacity: 0.16, strokeWidth: 2 },
-        geometry: {
-          type: "Polygon",
-          coordinates: [makeCircleRing(z.lon, z.lat, z.radius_m)],
-        },
-      });
-
       const labelEl = document.createElement("div");
       labelEl.style.pointerEvents = "none";
       labelEl.innerHTML = `<div style="white-space:nowrap;padding:2px 8px;border-radius:9999px;background:rgba(15,23,42,0.9);border:1px solid ${color};color:#f8fafc;font-size:10px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,0.45)">📍 ${escapeHtml(
@@ -232,164 +256,10 @@ export function FleetGeoMap({
         .setLngLat([z.lon, z.lat])
         .addTo(map);
       markersRef.current.push(placeMarker);
-
       boundsCoords.push([z.lon, z.lat]);
     }
 
-    for (const n of nodes) {
-      const loc = n.last_location;
-      if (!loc || typeof loc.lat !== "number" || typeof loc.lon !== "number") continue;
-      if (loc.accuracy_m && loc.accuracy_m > 0 && loc.accuracy_m <= 25000) {
-        circleFeatures.push({
-          type: "Feature",
-          properties: { color: statusColor(n.status), fillOpacity: 0.08, strokeWidth: 1 },
-          geometry: {
-            type: "Polygon",
-            coordinates: [makeCircleRing(loc.lon, loc.lat, loc.accuracy_m)],
-          },
-        });
-      }
-    }
-
-    const circleCollection: GeoJSON.FeatureCollection = {
-      type: "FeatureCollection",
-      features: circleFeatures,
-    };
-    const existingCircles = map.getSource(SOURCE_CIRCLES) as maplibregl.GeoJSONSource | undefined;
-    if (existingCircles) {
-      existingCircles.setData(circleCollection);
-    } else {
-      map.addSource(SOURCE_CIRCLES, { type: "geojson", data: circleCollection });
-      map.addLayer({
-        id: "omk-circles-fill",
-        type: "fill",
-        source: SOURCE_CIRCLES,
-        paint: {
-          "fill-color": ["get", "color"],
-          "fill-opacity": ["get", "fillOpacity"],
-        },
-      });
-      map.addLayer({
-        id: "omk-circles-line",
-        type: "line",
-        source: SOURCE_CIRCLES,
-        paint: {
-          "line-color": ["get", "color"],
-          "line-width": ["get", "strokeWidth"],
-          "line-opacity": 0.85,
-        },
-      });
-    }
-
-    // 2. Live Place Preview dashed circle
-    const previewCollection: GeoJSON.FeatureCollection = {
-      type: "FeatureCollection",
-      features: placePreview
-        ? [
-            {
-              type: "Feature",
-              properties: {},
-              geometry: {
-                type: "Polygon",
-                coordinates: [
-                  makeCircleRing(placePreview.lon, placePreview.lat, placePreview.radius_m),
-                ],
-              },
-            },
-          ]
-        : [],
-    };
-    const existingPreview = map.getSource(SOURCE_PREVIEW) as maplibregl.GeoJSONSource | undefined;
-    if (existingPreview) {
-      existingPreview.setData(previewCollection);
-    } else {
-      map.addSource(SOURCE_PREVIEW, { type: "geojson", data: previewCollection });
-      map.addLayer({
-        id: "omk-preview-fill",
-        type: "fill",
-        source: SOURCE_PREVIEW,
-        paint: { "fill-color": "#38bdf8", "fill-opacity": 0.18 },
-      });
-      map.addLayer({
-        id: "omk-preview-line",
-        type: "line",
-        source: SOURCE_PREVIEW,
-        paint: {
-          "line-color": "#38bdf8",
-          "line-width": 2,
-          "line-dasharray": [4, 4],
-        },
-      });
-    }
-
-    // 3. Breadcrumb movement trail
-    const trailCoords: [number, number][] =
-      activeTrail?.points.map((p) => [p.lon, p.lat] as [number, number]) ?? [];
-    const trailLineCollection: GeoJSON.FeatureCollection = {
-      type: "FeatureCollection",
-      features:
-        trailCoords.length >= 2
-          ? [
-              {
-                type: "Feature",
-                properties: {},
-                geometry: { type: "LineString", coordinates: trailCoords },
-              },
-            ]
-          : [],
-    };
-    const existingLine = map.getSource(SOURCE_TRAIL_LINE) as maplibregl.GeoJSONSource | undefined;
-    if (existingLine) {
-      existingLine.setData(trailLineCollection);
-    } else {
-      map.addSource(SOURCE_TRAIL_LINE, { type: "geojson", data: trailLineCollection });
-      map.addLayer({
-        id: "omk-trail-line-layer",
-        type: "line",
-        source: SOURCE_TRAIL_LINE,
-        layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": "#38bdf8", "line-width": 4, "line-opacity": 0.88 },
-      });
-    }
-
-    const trailPointFeatures: GeoJSON.Feature<GeoJSON.Point>[] =
-      activeTrail?.points.map((p, idx) => {
-        const isFirst = idx === 0;
-        const isLast = idx === activeTrail.points.length - 1;
-        return {
-          type: "Feature",
-          properties: {
-            color: isFirst ? "#f59e0b" : isLast ? "#10b981" : "#38bdf8",
-            radius: isFirst || isLast ? 6 : 4,
-          },
-          geometry: { type: "Point", coordinates: [p.lon, p.lat] },
-        };
-      }) ?? [];
-    const trailPointsCollection: GeoJSON.FeatureCollection = {
-      type: "FeatureCollection",
-      features: trailPointFeatures,
-    };
-    const existingPoints = map.getSource(SOURCE_TRAIL_POINTS) as
-      | maplibregl.GeoJSONSource
-      | undefined;
-    if (existingPoints) {
-      existingPoints.setData(trailPointsCollection);
-    } else {
-      map.addSource(SOURCE_TRAIL_POINTS, { type: "geojson", data: trailPointsCollection });
-      map.addLayer({
-        id: "omk-trail-points-layer",
-        type: "circle",
-        source: SOURCE_TRAIL_POINTS,
-        paint: {
-          "circle-radius": ["get", "radius"],
-          "circle-color": ["get", "color"],
-          "circle-stroke-width": 2,
-          "circle-stroke-color": "#0f172a",
-        },
-      });
-    }
-
-    // 4. People & Device DOM Markers
+    // People & Device markers
     for (const n of nodes) {
       const loc = n.last_location;
       if (!loc || typeof loc.lat !== "number" || typeof loc.lon !== "number") continue;
@@ -463,7 +333,9 @@ export function FleetGeoMap({
       boundsCoords.push([loc.lon, loc.lat]);
     }
 
-    // Auto-fit bounds on active trail or initial load
+    const trailCoords: [number, number][] =
+      activeTrail?.points.map((p) => [p.lon, p.lat] as [number, number]) ?? [];
+
     if (trailCoords.length >= 2) {
       const bounds = new maplibregl.LngLatBounds(trailCoords[0], trailCoords[0]);
       for (const c of trailCoords) bounds.extend(c);
@@ -478,6 +350,180 @@ export function FleetGeoMap({
         for (const c of boundsCoords) bounds.extend(c);
         map.fitBounds(bounds, { padding: 50, maxZoom: 14, duration: 400 });
       }
+    }
+  }, [nodes, geofences, activeTrail, mapReadyTick]);
+
+  // 2. Render GeoJSON vector overlays (geofence circles, accuracy rings, preview, trails) once style loads
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || (!styleReadyRef.current && !map.isStyleLoaded())) return;
+
+    try {
+      const circleFeatures: GeoJSON.Feature<GeoJSON.Polygon>[] = [];
+      for (const z of geofences) {
+        const color = z.severity === "CRITICAL" ? "#ef4444" : "#10b981";
+        circleFeatures.push({
+          type: "Feature",
+          properties: { color, fillOpacity: 0.16, strokeWidth: 2 },
+          geometry: {
+            type: "Polygon",
+            coordinates: [makeCircleRing(z.lon, z.lat, z.radius_m)],
+          },
+        });
+      }
+
+      for (const n of nodes) {
+        const loc = n.last_location;
+        if (!loc || typeof loc.lat !== "number" || typeof loc.lon !== "number") continue;
+        if (loc.accuracy_m && loc.accuracy_m > 0 && loc.accuracy_m <= 25000) {
+          circleFeatures.push({
+            type: "Feature",
+            properties: { color: statusColor(n.status), fillOpacity: 0.08, strokeWidth: 1 },
+            geometry: {
+              type: "Polygon",
+              coordinates: [makeCircleRing(loc.lon, loc.lat, loc.accuracy_m)],
+            },
+          });
+        }
+      }
+
+      const circleCollection: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features: circleFeatures,
+      };
+      const existingCircles = map.getSource(SOURCE_CIRCLES) as maplibregl.GeoJSONSource | undefined;
+      if (existingCircles) {
+        existingCircles.setData(circleCollection);
+      } else {
+        map.addSource(SOURCE_CIRCLES, { type: "geojson", data: circleCollection });
+        map.addLayer({
+          id: "omk-circles-fill",
+          type: "fill",
+          source: SOURCE_CIRCLES,
+          paint: {
+            "fill-color": ["get", "color"],
+            "fill-opacity": ["get", "fillOpacity"],
+          },
+        });
+        map.addLayer({
+          id: "omk-circles-line",
+          type: "line",
+          source: SOURCE_CIRCLES,
+          paint: {
+            "line-color": ["get", "color"],
+            "line-width": ["get", "strokeWidth"],
+            "line-opacity": 0.85,
+          },
+        });
+      }
+
+      const previewCollection: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features: placePreview
+          ? [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: {
+                  type: "Polygon",
+                  coordinates: [
+                    makeCircleRing(placePreview.lon, placePreview.lat, placePreview.radius_m),
+                  ],
+                },
+              },
+            ]
+          : [],
+      };
+      const existingPreview = map.getSource(SOURCE_PREVIEW) as maplibregl.GeoJSONSource | undefined;
+      if (existingPreview) {
+        existingPreview.setData(previewCollection);
+      } else {
+        map.addSource(SOURCE_PREVIEW, { type: "geojson", data: previewCollection });
+        map.addLayer({
+          id: "omk-preview-fill",
+          type: "fill",
+          source: SOURCE_PREVIEW,
+          paint: { "fill-color": "#38bdf8", "fill-opacity": 0.18 },
+        });
+        map.addLayer({
+          id: "omk-preview-line",
+          type: "line",
+          source: SOURCE_PREVIEW,
+          paint: {
+            "line-color": "#38bdf8",
+            "line-width": 2,
+            "line-dasharray": [4, 4],
+          },
+        });
+      }
+
+      const trailCoords: [number, number][] =
+        activeTrail?.points.map((p) => [p.lon, p.lat] as [number, number]) ?? [];
+      const trailLineCollection: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features:
+          trailCoords.length >= 2
+            ? [
+                {
+                  type: "Feature",
+                  properties: {},
+                  geometry: { type: "LineString", coordinates: trailCoords },
+                },
+              ]
+            : [],
+      };
+      const existingLine = map.getSource(SOURCE_TRAIL_LINE) as maplibregl.GeoJSONSource | undefined;
+      if (existingLine) {
+        existingLine.setData(trailLineCollection);
+      } else {
+        map.addSource(SOURCE_TRAIL_LINE, { type: "geojson", data: trailLineCollection });
+        map.addLayer({
+          id: "omk-trail-line-layer",
+          type: "line",
+          source: SOURCE_TRAIL_LINE,
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": "#38bdf8", "line-width": 4, "line-opacity": 0.88 },
+        });
+      }
+
+      const trailPointFeatures: GeoJSON.Feature<GeoJSON.Point>[] =
+        activeTrail?.points.map((p, idx) => {
+          const isFirst = idx === 0;
+          const isLast = idx === activeTrail.points.length - 1;
+          return {
+            type: "Feature",
+            properties: {
+              color: isFirst ? "#f59e0b" : isLast ? "#10b981" : "#38bdf8",
+              radius: isFirst || isLast ? 6 : 4,
+            },
+            geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+          };
+        }) ?? [];
+      const trailPointsCollection: GeoJSON.FeatureCollection = {
+        type: "FeatureCollection",
+        features: trailPointFeatures,
+      };
+      const existingPoints = map.getSource(SOURCE_TRAIL_POINTS) as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      if (existingPoints) {
+        existingPoints.setData(trailPointsCollection);
+      } else {
+        map.addSource(SOURCE_TRAIL_POINTS, { type: "geojson", data: trailPointsCollection });
+        map.addLayer({
+          id: "omk-trail-points-layer",
+          type: "circle",
+          source: SOURCE_TRAIL_POINTS,
+          paint: {
+            "circle-radius": ["get", "radius"],
+            "circle-color": ["get", "color"],
+            "circle-stroke-width": 2,
+            "circle-stroke-color": "#0f172a",
+          },
+        });
+      }
+    } catch {
+      // Style may still be transitioning during Dark/Street toggle; style.load will re-run cleanly.
     }
   }, [nodes, geofences, activeTrail, placePreview, styleTick]);
 
