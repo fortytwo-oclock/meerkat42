@@ -30,7 +30,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.fortytwooclock.meerkatApp.enroll</string>
+			<string>com.openmeerkat.app.enroll</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>meerkat42</string>

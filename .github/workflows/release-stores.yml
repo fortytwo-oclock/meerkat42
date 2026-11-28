@@ -142,9 +142,9 @@ jobs:
           MS_STORE_PUBLISHER_DISPLAY: ${{ secrets.MS_STORE_PUBLISHER_DISPLAY }}
         shell: pwsh
         run: |
-          $pkgName = if ($env:MS_STORE_PACKAGE_NAME) { $env:MS_STORE_PACKAGE_NAME } else { "FortyTwoOClock.OpenMeerkat" }
-          $publisher = if ($env:MS_STORE_PUBLISHER) { $env:MS_STORE_PUBLISHER } else { "CN=FortyTwoOClock" }
-          $pubDisplay = if ($env:MS_STORE_PUBLISHER_DISPLAY) { $env:MS_STORE_PUBLISHER_DISPLAY } else { "FortyTwo O'Clock" }
+          $pkgName = if ($env:MS_STORE_PACKAGE_NAME) { $env:MS_STORE_PACKAGE_NAME } else { "42OClockStudios.OpenMeerkat" }
+          $publisher = if ($env:MS_STORE_PUBLISHER) { $env:MS_STORE_PUBLISHER } else { "CN=42OClockStudios" }
+          $pubDisplay = if ($env:MS_STORE_PUBLISHER_DISPLAY) { $env:MS_STORE_PUBLISHER_DISPLAY } else { "42 O'Clock Studios" }
           $pubspec = Get-Content pubspec.yaml | Select-String '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+?([0-9]*)'
           $verBase = $pubspec.Matches[0].Groups[1].Value
           $verBuild = if ($pubspec.Matches[0].Groups[2].Value) { $pubspec.Matches[0].Groups[2].Value } else { "0" }
@@ -299,7 +299,7 @@ jobs:
           IOS_PROVISIONING_PROFILE_NAME: ${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
         run: |
           if [ -n "$APPLE_TEAM_ID" ] && [ -n "$APP_STORE_CONNECT_API_KEY_ID" ] && [ -n "$APP_STORE_CONNECT_ISSUER_ID" ]; then
-            BUNDLE_ID="${IOS_BUNDLE_ID:-com.fortytwooclock.meerkatApp}"
+            BUNDLE_ID="${IOS_BUNDLE_ID:-com.openmeerkat.app}"
             KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
 
             # Sync bundle ID and Development Team in Xcode project
@@ -452,7 +452,7 @@ jobs:
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          packageName: com.fortytwooclock.meerkat_app
+          packageName: com.openmeerkat.app
           releaseFiles: apps/meerkat_app/dist/android/openmeerkat-android.aab
           track: ${{ inputs.play_track || 'internal' }}
           status: completed

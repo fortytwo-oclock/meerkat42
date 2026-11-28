@@ -112,6 +112,16 @@ class Settings(BaseSettings):
     billing_smtp_starttls: bool = True
     billing_smtp_timeout_seconds: float = 10.0
 
+    # --- Native App Store & Google Play In-App Subscriptions ---------
+    apple_bundle_id: str = "com.openmeerkat.app"
+    apple_app_store_issuer_id: str = ""
+    apple_app_store_key_id: str = ""
+    # PEM-encoded or base64-encoded AuthKey_XXXX.p8 private key
+    apple_app_store_private_key: str = ""
+    google_play_package_name: str = "com.openmeerkat.app"
+    # Raw JSON string or base64-encoded Google Cloud Service Account JSON
+    google_play_service_account_json: str = ""
+
     # --- Multi-tenancy & Custom Subdomains -----------------------------
     default_tenant_slug: str = "default"
     default_group_slug: str = "default"

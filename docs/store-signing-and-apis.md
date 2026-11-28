@@ -1,81 +1,94 @@
-# Private App Store Signing & API Deployment Guide
+# Private App Store Signing, API Deployment & In-App Subscriptions Guide
 
-All private beta builds and store API uploads run in the **private** staging repository:
-`https://github.com/fortytwo-oclock/meerkat42-private`
+- **Private staging & build repo:** `https://github.com/fortytwo-oclock/meerkat42-private`
+- **Unified permanent App / Bundle ID (Android, iOS, macOS):** `com.openmeerkat.app`
+- **Publisher (Google Play & Microsoft Partner Center):** `42 O'Clock Studios`
 
-Nothing is pushed to the public repository until you explicitly decide to publish.
+Nothing is pushed to the public repository (`fortytwo-oclock/meerkat42`) until you explicitly decide to publish.
 
 ---
 
-## 1. Google Play Console (Android Internal Testing)
+## 1. Unified In-App Subscription SKUs (Apple App Store & Google Play)
 
-Package ID: `com.fortytwooclock.meerkat_app`
+Create these exact auto-renewing subscription product IDs in **App Store Connect** and **Google Play Console** (under `com.openmeerkat.app`) so purchases made on iPhone, Mac, or Android automatically unlock the exact same plan on `https://app.openmeerkat.com`:
 
-### Secrets to add in `fortytwo-oclock/meerkat42-private` → Settings → Secrets → Actions
+| Plan Tier | Monthly SKU | Yearly SKU | Devices | Suggested Price |
+| :--- | :--- | :--- | :--- | :--- |
+| **Home Cloud** (`home`) | `openmeerkat_home_monthly` | `openmeerkat_home_yearly` | Up to 10 | \$5/mo · \$50/yr |
+| **Power User** (`power`) | `openmeerkat_power_monthly` | `openmeerkat_power_yearly` | Up to 30 | \$12/mo · \$120/yr |
+| **Team / MSP** (`team`) | `openmeerkat_team_monthly` | `openmeerkat_team_yearly` | Up to 100 | \$29/mo · \$290/yr |
+| **Enterprise** (`enterprise`) | `openmeerkat_enterprise_monthly` | `openmeerkat_enterprise_yearly` | Unlimited | \$99/mo · \$990/yr |
+
+### Server-to-Server Renewal & Cancellation Webhooks
+- **Apple App Store Server Notifications v2 URL:** `https://app.openmeerkat.com/api/v1/billing/webhooks/apple`
+- **Google Play RTDN (Cloud Pub/Sub Push) URL:** `https://app.openmeerkat.com/api/v1/billing/webhooks/google`
+
+### Hub Environment Variables (for Live Server Receipt Verification on `app.openmeerkat.com`)
+Add these to `/opt/openmeerkat/cloud.env` when ready for live StoreKit 2 / Play Billing verification:
+- `APPLE_BUNDLE_ID=com.openmeerkat.app`
+- `APPLE_APP_STORE_ISSUER_ID=<issuer-uuid>`
+- `APPLE_APP_STORE_KEY_ID=<key-id>`
+- `APPLE_APP_STORE_PRIVATE_KEY=<base64 of AuthKey_XXXX.p8>`
+- `GOOGLE_PLAY_PACKAGE_NAME=com.openmeerkat.app`
+- `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON=<base64 of service-account.json>`
+
+---
+
+## 2. Google Play Console (`42 O'Clock Studios` · `com.openmeerkat.app`)
+
+### GitHub Actions Secrets (`fortytwo-oclock/meerkat42-private`)
 | Secret Name | Value |
 | :--- | :--- |
-| `ANDROID_KEYSTORE_BASE64` | Base64 of your `upload-keystore.jks` (`base64 -w0 upload-keystore.jks`) |
+| `ANDROID_KEYSTORE_BASE64` | Base64 of `upload-keystore.jks` (`base64 -w0 upload-keystore.jks`) |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
 | `ANDROID_KEY_ALIAS` | Key alias (e.g. `openmeerkat`) |
 | `ANDROID_KEY_PASSWORD` | Key password |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Full JSON contents of your Google Cloud Service Account key |
 
 ### One-Time Portal Steps
-1. **Google Cloud Console:** Enable **Google Play Android Developer API** → IAM & Admin → Service Accounts → Create key (JSON).
-2. **Google Play Console:** Users and permissions → Invite the service account email → grant **App access → OpenMeerkat → Releases (Testing tracks & Production)**.
-3. **First-time AAB bootstrap:** Google Play requires the *very first* `.aab` for a brand-new app to be uploaded once manually in Play Console → **Testing → Internal testing → Create new release**. Download the signed `meerkat42-android-aab` artifact from the first workflow run, upload it once, and every subsequent update is 100% automated via API!
+1. **Google Cloud Console:** Enable **Google Play Android Developer API** → Service Accounts → Create key (JSON).
+2. **Google Play Console (`42 O'Clock Studios`):** Users and permissions → Invite the service account email → grant **Release Manager** access.
+3. **First-time AAB bootstrap:** Upload the first signed `openmeerkat-android.aab` once manually in Play Console → **Internal testing** to register `com.openmeerkat.app`; every release after is 100% automated via API.
 
 ---
 
-## 2. Apple App Store Connect / TestFlight (iOS & macOS)
+## 3. Apple App Store Connect / TestFlight (`com.openmeerkat.app`)
 
-Default Bundle ID: `com.fortytwooclock.meerkatApp` (override with `IOS_BUNDLE_ID` secret if you registered a different bundle ID in Apple Developer).
-
-### Secrets to add in `fortytwo-oclock/meerkat42-private`
+### GitHub Actions Secrets (`fortytwo-oclock/meerkat42-private`)
 | Secret Name | Value |
 | :--- | :--- |
-| `APPLE_TEAM_ID` | Your 10-character Apple Developer Team ID (from developer.apple.com → Membership) |
-| `APP_STORE_CONNECT_API_KEY_ID` | Key ID from App Store Connect → Users & Access → Integrations → App Store Connect API |
-| `APP_STORE_CONNECT_ISSUER_ID` | Issuer ID (UUID shown at top of the API Keys page) |
+| `APPLE_TEAM_ID` | Your 10-character Apple Developer Team ID |
+| `APP_STORE_CONNECT_API_KEY_ID` | Key ID (**App Manager** role in App Store Connect → Integrations → App Store Connect API) |
+| `APP_STORE_CONNECT_ISSUER_ID` | Issuer UUID at top of the API Keys page |
 | `APP_STORE_CONNECT_PRIVATE_KEY_BASE64` | Base64 of `AuthKey_XXXX.p8` (`base64 -w0 AuthKey_XXXX.p8`) |
-| `IOS_BUNDLE_ID` *(optional)* | Custom bundle ID if not `com.fortytwooclock.meerkatApp` |
-| `APPLE_DIST_CERT_BASE64` *(optional)* | Base64 of Apple Distribution `.p12` cert (only needed if not using Xcode automatic cloud signing) |
-| `APPLE_DIST_CERT_PASSWORD` *(optional)* | Password for the `.p12` cert |
-| `IOS_PROVISIONING_PROFILE_BASE64` *(optional)* | Base64 of `.mobileprovision` (manual signing only) |
-| `IOS_PROVISIONING_PROFILE_NAME` *(optional)* | Exact provisioning profile name (manual signing only) |
+| `IOS_BUNDLE_ID` *(optional)* | Defaults to `com.openmeerkat.app` |
 
 ### One-Time Portal Steps
-1. **Apple Developer Portal:** Certificates, Identifiers & Profiles → Identifiers → Register App ID (`com.fortytwooclock.meerkatApp` or your preferred ID).
-2. **App Store Connect:** My Apps → `+` → New App → pick that Bundle ID.
-3. **App Store Connect API Key:** Users & Access → Integrations → App Store Connect API → Generate Key (**App Manager** role) → download `AuthKey_XXXX.p8`.
-4. Trigger workflow with `deploy_testflight=true` → build appears in **App Store Connect → TestFlight** in ~5–10 minutes!
+1. **Apple Developer Portal:** Register App ID `com.openmeerkat.app` with **In-App Purchase** capability enabled.
+2. **App Store Connect:** Create New App with Bundle ID `com.openmeerkat.app`.
+3. **App Store Connect API:** Generate Key (**App Manager** role) and download `AuthKey_XXXX.p8`.
+4. Set Server Notification v2 URL to `https://app.openmeerkat.com/api/v1/billing/webhooks/apple`.
 
 ---
 
-## 3. Microsoft Store / Partner Center (Windows MSIX)
+## 4. Microsoft Partner Center (`42 O'Clock Studios`)
 
-### Secrets to add in `fortytwo-oclock/meerkat42-private`
+### GitHub Actions Secrets (`fortytwo-oclock/meerkat42-private`)
 | Secret Name | Value |
 | :--- | :--- |
 | `MS_STORE_TENANT_ID` | Microsoft Entra ID Tenant ID |
 | `MS_STORE_CLIENT_ID` | Entra ID App Registration Client ID |
 | `MS_STORE_CLIENT_SECRET` | Entra ID Client Secret |
-| `MS_STORE_APP_ID` | Partner Center Store App ID (e.g. `9NBLGGH...`) |
-| `MS_STORE_PACKAGE_NAME` | Package Identity Name from Partner Center → Product management → Product identity |
-| `MS_STORE_PUBLISHER` | Publisher string from Product identity (e.g. `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`) |
-| `MS_STORE_PUBLISHER_DISPLAY` | Your Publisher Display Name |
-| `MS_STORE_FLIGHT_ID` *(optional)* | Partner Center Package Flight UUID (for private Store beta testing) |
-
-### One-Time Portal Steps
-1. **Microsoft Partner Center:** Reserve app name (`OpenMeerkat`) → note **Product identity** (`Name`, `Publisher`, `App ID`).
-2. **Partner Center → Account settings → User management → Microsoft Entra applications:** Add/link an Entra App Registration with **Developer** role and generate a Client Secret.
-3. *(Recommended for testing)* Create a **Package Flight** in Partner Center for your test Microsoft accounts and copy the Flight ID into `MS_STORE_FLIGHT_ID`.
+| `MS_STORE_APP_ID` | Partner Center Store App ID (`9NBLGGH...`) |
+| `MS_STORE_PACKAGE_NAME` | Exact `Package/Identity/Name` from Partner Center → Product Identity |
+| `MS_STORE_PUBLISHER` | Exact `CN=...` Publisher string from Partner Center → Product Identity |
+| `MS_STORE_PUBLISHER_DISPLAY` | `42 O'Clock Studios` (exact Publisher Display Name in Partner Center) |
+| `MS_STORE_FLIGHT_ID` *(optional)* | Package Flight UUID for private Microsoft Store testing |
 
 ---
 
 ## Triggering a Signed Store Test Build
 
-From GitHub Actions (or CLI):
 ```bash
 gh workflow run release-stores.yml \
   --repo fortytwo-oclock/meerkat42-private \

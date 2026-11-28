@@ -9,6 +9,7 @@ import '../core/device_location_service.dart';
 import '../core/hub_client.dart';
 import '../core/managed_config.dart';
 import '../core/models.dart';
+import '../core/store_billing_service.dart';
 
 class MeerkatShell extends StatefulWidget {
   const MeerkatShell({super.key});
@@ -25,15 +26,20 @@ class _MeerkatShellState extends State<MeerkatShell> {
   );
   final ManagedConfigService _mdmService = ManagedConfigService();
   final DeviceLocationService _locationService = DeviceLocationService();
+  final StoreBillingService _storeBilling = StoreBillingService();
   late EmbeddedDeviceAgent _agent;
 
   String? _deviceClassFilter;
   List<NodeSummary> _nodes = const [];
   List<AlertItem> _alerts = const [];
   List<EnterpriseFeatureStatus> _enterpriseFeatures = const [];
+  List<StorePlanItem> _storePlans = const [];
   String _activeTier = 'community';
   bool _loading = false;
   bool _signingIn = false;
+  bool _createAccountMode = false;
+  bool _billingYearly = false;
+  bool _storeBusy = false;
   bool _agentBusy = false;
   bool _locating = false;
   String? _locationStatus;
@@ -41,6 +47,8 @@ class _MeerkatShellState extends State<MeerkatShell> {
   String? _error;
 
   final _hubUrlCtrl = TextEditingController(text: 'https://app.openmeerkat.com');
+  final _displayNameCtrl = TextEditingController();
+  final _workspaceCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _operatorTokenCtrl = TextEditingController();
@@ -66,7 +74,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
 
   File? _localConfigFile() {
     if (Platform.isAndroid) {
-      return File('/data/user/0/com.fortytwooclock.meerkat_app/files/meerkat_config.json');
+      return File('/data/user/0/com.openmeerkat.app/files/meerkat_config.json');
     }
     return null;
   }
@@ -117,6 +125,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
         _groupCtrl.text = managed.clientGroup;
       });
       await _refreshAll();
+      await _initStoreBilling();
       return;
     }
     try {
@@ -165,12 +174,16 @@ class _MeerkatShellState extends State<MeerkatShell> {
     } catch (_) {
       // Ignore corrupt/unavailable local storage
     }
+    await _initStoreBilling();
   }
 
   @override
   void dispose() {
     _agent.stop();
+    _storeBilling.dispose();
     _hubUrlCtrl.dispose();
+    _displayNameCtrl.dispose();
+    _workspaceCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _operatorTokenCtrl.dispose();
@@ -305,6 +318,239 @@ class _MeerkatShellState extends State<MeerkatShell> {
           _signingIn = false;
         });
       }
+    }
+  }
+
+  Future<void> _registerWithPassword() async {
+    final hubUrl = _hubUrlCtrl.text.trim().isEmpty
+        ? 'https://app.openmeerkat.com'
+        : _hubUrlCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final password = _passwordCtrl.text;
+    if (email.isEmpty || password.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid email and a password of at least 8 characters.'),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _signingIn = true;
+      _error = null;
+    });
+    try {
+      final client = HubClient(
+        config: HubConnectionConfig(hubBaseUrl: hubUrl, operatorToken: ''),
+      );
+      final res = await client.registerAccount(
+        email: email,
+        password: password,
+        displayName: _displayNameCtrl.text.trim(),
+        workspaceName: _workspaceCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _config = _config.copyWith(
+          hubBaseUrl: hubUrl,
+          operatorToken: res.token,
+        );
+        _hubUrlCtrl.text = hubUrl;
+        _operatorTokenCtrl.text = res.token;
+        _signedInLabel = '${res.tenantName} (${res.email})';
+        _passwordCtrl.clear();
+        _createAccountMode = false;
+        _selectedIndex = 0;
+      });
+      await _persistLocalConfig();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Welcome! Workspace "${res.tenantName}" is ready.')),
+      );
+      await _refreshAll();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Signup failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _signingIn = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _promptDeleteAccount() async {
+    final pwdCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete OpenMeerkat Account'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'This permanently deletes your login and revokes all active API tokens. Enter your password to confirm.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pwdCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Current Password',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Account'),
+          ),
+        ],
+      ),
+    );
+    final password = pwdCtrl.text;
+    pwdCtrl.dispose();
+    if (confirmed != true || password.isEmpty) return;
+
+    try {
+      await HubClient(config: _config).deleteAccount(password: password);
+      await _agent.stop();
+      if (!mounted) return;
+      setState(() {
+        _config = _config.copyWith(operatorToken: '', enrollmentToken: '');
+        _operatorTokenCtrl.clear();
+        _enrollTokenCtrl.clear();
+        _signedInLabel = null;
+        _nodes = const [];
+        _alerts = const [];
+        _activeTier = 'community';
+      });
+      await _persistLocalConfig();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your account has been deleted.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete account: $e')),
+      );
+    }
+  }
+
+  Future<void> _initStoreBilling() async {
+    try {
+      final catalog = await HubClient(config: _config).getStoreCatalog();
+      if (mounted) {
+        setState(() {
+          _storePlans = catalog;
+        });
+      }
+      final allSkus = <String>{
+        for (final p in catalog) ...[p.monthlySku, p.yearlySku],
+      }..removeWhere((s) => s.isEmpty);
+
+      await _storeBilling.initialize(
+        productIds: allSkus,
+        onVerifiedPurchase: (purchase) async {
+          if (_config.operatorToken.isEmpty) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Sign in first so we can link your store subscription to your account.'),
+                ),
+              );
+            }
+            return;
+          }
+          final res = await HubClient(config: _config).verifyStorePurchase(
+            store: _storeBilling.storeName,
+            productId: purchase.productID,
+            transactionId: purchase.purchaseID,
+            purchaseToken: purchase.verificationData.serverVerificationData,
+            signedTransaction: purchase.verificationData.localVerificationData,
+          );
+          if (!mounted) return;
+          setState(() {
+            _activeTier = res.activeTier;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Plan activated: ${res.activeTier.toUpperCase()}!'),
+            ),
+          );
+          await _refreshAll();
+        },
+        onStatusMessage: (msg) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        },
+      );
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Hub unreachable or store billing unavailable in test environment
+    }
+  }
+
+  Future<void> _buyStorePlan(StorePlanItem plan) async {
+    if (_config.operatorToken.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Create an account or sign in above before subscribing.'),
+        ),
+      );
+      return;
+    }
+    final sku = _billingYearly ? plan.yearlySku : plan.monthlySku;
+    if (!_storeBilling.isAvailable || !_storeBilling.productsById.containsKey(sku)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Store SKU "$sku" is not yet published in this storefront. Subscribe via ${_config.restBaseUrl}/portal or once store products are live.',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _storeBusy = true);
+    try {
+      await _storeBilling.buySubscription(sku);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Store checkout failed: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _storeBusy = false);
+    }
+  }
+
+  Future<void> _restoreStorePurchases() async {
+    if (!_storeBilling.isAvailable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Store billing is only available on iOS, macOS, and Android store installs.')),
+      );
+      return;
+    }
+    setState(() => _storeBusy = true);
+    try {
+      await _storeBilling.restorePurchases();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Checking store for active subscriptions…')),
+      );
+    } finally {
+      if (mounted) setState(() => _storeBusy = false);
     }
   }
 
@@ -757,6 +1003,11 @@ class _MeerkatShellState extends State<MeerkatShell> {
   }
 
   Widget _buildConnectView() {
+    final storeLabel = Platform.isAndroid
+        ? 'Google Play'
+        : (Platform.isIOS || Platform.isMacOS)
+            ? 'App Store'
+            : 'OpenMeerkat Cloud';
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -766,15 +1017,35 @@ class _MeerkatShellState extends State<MeerkatShell> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Sign In to OpenMeerkat Cloud',
-                  style: TextStyle(fontWeight: FontWeight.w600),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _createAccountMode
+                            ? 'Create Free OpenMeerkat Account'
+                            : 'Sign In to OpenMeerkat Cloud',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _signingIn
+                          ? null
+                          : () => setState(
+                                () => _createAccountMode = !_createAccountMode,
+                              ),
+                      child: Text(
+                        _createAccountMode ? 'Have an account? Sign In' : 'Create Account',
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
                   _signedInLabel != null
-                      ? 'Signed in as $_signedInLabel'
-                      : 'Sign in with your OpenMeerkat Cloud or Dedicated Box account.',
+                      ? 'Signed in as $_signedInLabel · Active plan: ${_activeTier.toUpperCase()}'
+                      : _createAccountMode
+                          ? 'Start free with up to 3 devices. Upgrade anytime via $storeLabel.'
+                          : 'Sign in with your OpenMeerkat Cloud or Dedicated Box account.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
@@ -788,6 +1059,28 @@ class _MeerkatShellState extends State<MeerkatShell> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+                if (_createAccountMode) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _displayNameCtrl,
+                    enabled: !_signingIn,
+                    decoration: const InputDecoration(
+                      labelText: 'Your Name',
+                      hintText: 'Kyle',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _workspaceCtrl,
+                    enabled: !_signingIn,
+                    decoration: const InputDecoration(
+                      labelText: 'Workspace / Family Circle Name (optional)',
+                      hintText: 'My Home & Family',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 TextField(
                   controller: _emailCtrl,
@@ -804,20 +1097,114 @@ class _MeerkatShellState extends State<MeerkatShell> {
                   controller: _passwordCtrl,
                   enabled: !_signingIn,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: _createAccountMode
+                        ? 'Password (min 8 characters)'
+                        : 'Password',
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
-                FilledButton(
-                  onPressed: _signingIn ? null : _signInWithPassword,
-                  child: Text(_signingIn ? 'Signing in…' : 'Sign In'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton(
+                      onPressed: _signingIn
+                          ? null
+                          : (_createAccountMode
+                              ? _registerWithPassword
+                              : _signInWithPassword),
+                      child: Text(
+                        _signingIn
+                            ? (_createAccountMode ? 'Creating account…' : 'Signing in…')
+                            : (_createAccountMode ? 'Create Free Account' : 'Sign In'),
+                      ),
+                    ),
+                    if (_config.operatorToken.isNotEmpty)
+                      OutlinedButton(
+                        onPressed: _promptDeleteAccount,
+                        child: const Text('Delete Account'),
+                      ),
+                  ],
                 ),
               ],
             ),
           ),
         ),
+        if (_storePlans.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Plans & Upgrades ($storeLabel)',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      Chip(
+                        label: Text(_activeTier.toUpperCase()),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Monthly'),
+                        selected: !_billingYearly,
+                        onSelected: (_) => setState(() => _billingYearly = false),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        label: const Text('Yearly (2 mo free)'),
+                        selected: _billingYearly,
+                        onSelected: (_) => setState(() => _billingYearly = true),
+                      ),
+                      const Spacer(),
+                      if (_storeBilling.isSupportedPlatform)
+                        TextButton(
+                          onPressed: _storeBusy ? null : _restoreStorePurchases,
+                          child: const Text('Restore'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ..._storePlans.map((plan) {
+                    final sku = _billingYearly ? plan.yearlySku : plan.monthlySku;
+                    final storeProduct = _storeBilling.productsById[sku];
+                    final fallbackPrice = _billingYearly
+                        ? '\$${plan.yearlyPriceUsd.toStringAsFixed(0)}/yr'
+                        : '\$${plan.monthlyPriceUsd.toStringAsFixed(0)}/mo';
+                    final priceLabel = storeProduct?.price ?? fallbackPrice;
+                    final isCurrent = _activeTier.toLowerCase() == plan.tier.toLowerCase();
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('${plan.title} · $priceLabel'),
+                      subtitle: Text(plan.summary),
+                      trailing: isCurrent
+                          ? const Chip(
+                              label: Text('Current'),
+                              visualDensity: VisualDensity.compact,
+                            )
+                          : FilledButton.tonal(
+                              onPressed: _storeBusy ? null : () => _buyStorePlan(plan),
+                              child: const Text('Upgrade'),
+                            ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Card(
           child: Padding(

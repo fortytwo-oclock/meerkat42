@@ -244,6 +244,41 @@ class EnterpriseFeatureStatus {
   }
 }
 
+class StorePlanItem {
+  const StorePlanItem({
+    required this.tier,
+    required this.title,
+    required this.maxNodes,
+    required this.monthlySku,
+    required this.yearlySku,
+    required this.monthlyPriceUsd,
+    required this.yearlyPriceUsd,
+    required this.summary,
+  });
+
+  final String tier;
+  final String title;
+  final int maxNodes;
+  final String monthlySku;
+  final String yearlySku;
+  final double monthlyPriceUsd;
+  final double yearlyPriceUsd;
+  final String summary;
+
+  factory StorePlanItem.fromJson(Map<String, dynamic> json) {
+    return StorePlanItem(
+      tier: json['tier'] as String? ?? 'home',
+      title: json['title'] as String? ?? 'Plan',
+      maxNodes: (json['max_nodes'] as num?)?.toInt() ?? 10,
+      monthlySku: json['monthly_sku'] as String? ?? '',
+      yearlySku: json['yearly_sku'] as String? ?? '',
+      monthlyPriceUsd: (json['monthly_price_usd'] as num?)?.toDouble() ?? 0,
+      yearlyPriceUsd: (json['yearly_price_usd'] as num?)?.toDouble() ?? 0,
+      summary: json['summary'] as String? ?? '',
+    );
+  }
+}
+
 Map<String, dynamic> decodeJsonObject(String raw) {
   final decoded = jsonDecode(raw);
   if (decoded is Map<String, dynamic>) return decoded;

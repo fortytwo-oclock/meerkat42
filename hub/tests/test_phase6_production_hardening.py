@@ -233,7 +233,7 @@ class PushRelayAndStoreManifestsTest(unittest.TestCase):
         ios_plist = plistlib.loads(
             (repo / "apps/meerkat_app/ios/Runner/Info.plist").read_bytes()
         )
-        self.assertEqual(ios_plist["CFBundleDisplayName"], "Meerkat42")
+        self.assertEqual(ios_plist["CFBundleDisplayName"], "OpenMeerkat")
         self.assertIn("NSLocationWhenInUseUsageDescription", ios_plist)
         self.assertIn("UIBackgroundModes", ios_plist)
         self.assertIn("CFBundleURLTypes", ios_plist)

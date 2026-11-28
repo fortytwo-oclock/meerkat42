@@ -378,3 +378,82 @@ async def portal_summary(
             "plans": plans,
         },
     }
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+@router.delete("/auth/account")
+async def delete_own_account(
+    body: DeleteAccountRequest,
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    principal: Principal = Depends(authenticate),
+) -> dict:
+    """Self-service in-app account deletion (required by Apple App Store & Google Play)."""
+    from hub.models import ApiToken
+
+    accounts = list(
+        (
+            await session.execute(
+                select(UserAccount).where(
+                    UserAccount.tenant_id == tenant_id,
+                    UserAccount.is_active.is_(True),
+                )
+            )
+        ).scalars()
+    )
+    # Match principal label (`portal:<email>` or `<email>`) or password-verified owner account
+    candidate_email = principal.label
+    if ":" in candidate_email:
+        candidate_email = candidate_email.split(":", 1)[1].strip().lower()
+    account = next(
+        (a for a in accounts if a.email.lower() == candidate_email),
+        None,
+    )
+    if account is None:
+        for a in accounts:
+            if verify_password(body.password, a.password_hash):
+                account = a
+                break
+    if account is None or not verify_password(body.password, account.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid password. Please confirm your current password to delete your account.",
+        )
+
+    now = datetime.now(timezone.utc)
+    # Revoke all API tokens issued for this user
+    user_tokens = list(
+        (
+            await session.execute(
+                select(ApiToken).where(
+                    ApiToken.tenant_id == tenant_id,
+                    ApiToken.revoked_at.is_(None),
+                )
+            )
+        ).scalars()
+    )
+    for tok in user_tokens:
+        if (
+            (tok.created_by and tok.created_by.lower() == account.email.lower())
+            or (tok.name and account.email.lower() in tok.name.lower())
+            or len(accounts) == 1
+        ):
+            tok.revoked_at = now
+
+    email = account.email
+    await remote_repo.append_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=email,
+        action="account.deleted",
+        target_type="user_account",
+        target_id=account.id,
+        details={"email": email},
+    )
+    await session.delete(account)
+    await session.commit()
+    return {"deleted": True, "email": email}
+

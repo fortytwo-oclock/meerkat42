@@ -19,6 +19,7 @@ from hub.api.v1 import (
     metrics,
     migration,
     nodes,
+    store_billing,
     tokens,
     vault,
 )
@@ -28,6 +29,7 @@ api_router.include_router(health.router, tags=["health"])
 api_router.include_router(auth.router, tags=["auth"])
 api_router.include_router(branding.router, tags=["branding"])
 api_router.include_router(billing.router, tags=["billing"])
+api_router.include_router(store_billing.router, tags=["store-billing"])
 api_router.include_router(licenses.router, tags=["license"])
 api_router.include_router(groups.router, tags=["groups"])
 api_router.include_router(nodes.router, tags=["nodes"])

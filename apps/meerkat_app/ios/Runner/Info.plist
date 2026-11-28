@@ -7,12 +7,12 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Meerkat42</string>
+	<string>OpenMeerkat</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.fortytwooclock.meerkatApp.enroll</string>
+			<string>com.openmeerkat.app.enroll</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>meerkat42</string>
@@ -70,7 +70,7 @@
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.fortytwooclock.meerkatApp.telemetryRefresh</string>
+		<string>com.openmeerkat.app.telemetryRefresh</string>
 	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>

@@ -1,4 +1,4 @@
-package com.fortytwooclock.meerkat_app
+package com.openmeerkat.app
 
 import android.Manifest
 import android.annotation.SuppressLint

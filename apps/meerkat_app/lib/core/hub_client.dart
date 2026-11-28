@@ -164,4 +164,70 @@ class HubClient {
     }
     return (token: token, groupSlug: targetSlug);
   }
+
+  Future<({String token, String tenantName, String tenantSlug, String email})>
+      registerAccount({
+    required String email,
+    required String password,
+    String? displayName,
+    String? workspaceName,
+  }) async {
+    final json = await _request('POST', '/api/v1/auth/register', body: {
+      'email': email.trim(),
+      'password': password,
+      if (displayName != null && displayName.trim().isNotEmpty)
+        'display_name': displayName.trim(),
+      if (workspaceName != null && workspaceName.trim().isNotEmpty)
+        'workspace_name': workspaceName.trim(),
+    });
+    final token = json['token'] as String? ?? '';
+    if (token.isEmpty) {
+      throw HubApiException(500, 'Hub did not return an auth token');
+    }
+    final tenant = json['tenant'] as Map<String, dynamic>? ?? const {};
+    return (
+      token: token,
+      tenantName: tenant['name'] as String? ?? 'OpenMeerkat Workspace',
+      tenantSlug: tenant['slug'] as String? ?? 'default',
+      email: json['email'] as String? ?? email.trim(),
+    );
+  }
+
+  Future<void> deleteAccount({required String password}) async {
+    await _request('DELETE', '/api/v1/auth/account', body: {
+      'password': password,
+    });
+  }
+
+  Future<List<StorePlanItem>> getStoreCatalog() async {
+    final json = await _request('GET', '/api/v1/billing/store/catalog');
+    final rawList = (json['plans'] as List<dynamic>? ?? const []);
+    return rawList
+        .whereType<Map<String, dynamic>>()
+        .map(StorePlanItem.fromJson)
+        .toList();
+  }
+
+  Future<({String activeTier, int maxNodes})> verifyStorePurchase({
+    required String store,
+    required String productId,
+    String? transactionId,
+    String? purchaseToken,
+    String? signedTransaction,
+  }) async {
+    final json = await _request('POST', '/api/v1/billing/store/verify', body: {
+      'store': store,
+      'product_id': productId,
+      if (transactionId != null && transactionId.isNotEmpty)
+        'transaction_id': transactionId,
+      if (purchaseToken != null && purchaseToken.isNotEmpty)
+        'purchase_token': purchaseToken,
+      if (signedTransaction != null && signedTransaction.isNotEmpty)
+        'signed_transaction': signedTransaction,
+    });
+    return (
+      activeTier: json['active_tier'] as String? ?? 'community',
+      maxNodes: (json['max_nodes'] as num?)?.toInt() ?? 3,
+    );
+  }
 }
