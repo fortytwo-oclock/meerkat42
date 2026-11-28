@@ -154,23 +154,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage/Assets" | Out-Null
           Copy-Item -Recurse -Force "build/windows/x64/runner/Release/*" "$stage/"
           Copy-Item -Force "windows/runner/resources/app_icon.ico" "$stage/Assets/app_icon.ico" -ErrorAction SilentlyContinue
-
-          # Generate minimal valid PNG placeholders for Store tile assets if missing
-          Add-Type -AssemblyName System.Drawing
-          function New-TilePng($path, $w, $h) {
-            $bmp = New-Object System.Drawing.Bitmap($w, $h)
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.Clear([System.Drawing.Color]::FromArgb(15, 23, 42))
-            $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(16, 185, 129))
-            $margin = [int]([Math]::Min($w, $h) * 0.22)
-            $g.FillEllipse($brush, $margin, $margin, $w - (2 * $margin), $h - (2 * $margin))
-            $g.Dispose()
-            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-            $bmp.Dispose()
-          }
-          New-TilePng "$stage/Assets/StoreLogo.png" 50 50
-          New-TilePng "$stage/Assets/Square44x44Logo.png" 44 44
-          New-TilePng "$stage/Assets/Square150x150Logo.png" 150 150
+          Copy-Item -Force "windows/runner/resources/StoreLogo.png" "$stage/Assets/StoreLogo.png"
+          Copy-Item -Force "windows/runner/resources/Square44x44Logo.png" "$stage/Assets/Square44x44Logo.png"
+          Copy-Item -Force "windows/runner/resources/Square150x150Logo.png" "$stage/Assets/Square150x150Logo.png"
 
           @"
           <?xml version="1.0" encoding="utf-8"?>
