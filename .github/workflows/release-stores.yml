@@ -172,8 +172,8 @@ jobs:
           $pubDisplay = if ($env:MS_STORE_PUBLISHER_DISPLAY) { $env:MS_STORE_PUBLISHER_DISPLAY } else { "42 O'Clock Studios" }
           $pubspec = Get-Content pubspec.yaml | Select-String '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+?([0-9]*)'
           $verBase = $pubspec.Matches[0].Groups[1].Value
-          $verBuild = if ($pubspec.Matches[0].Groups[2].Value) { $pubspec.Matches[0].Groups[2].Value } else { "0" }
-          $msixVer = "$verBase.$verBuild"
+          # Microsoft Store requires the 4th revision segment of MSIX Identity Version to be 0
+          $msixVer = "$verBase.0"
 
           $releaseDir = "build/windows/$arch/runner/Release"
           if (-not (Test-Path $releaseDir)) {

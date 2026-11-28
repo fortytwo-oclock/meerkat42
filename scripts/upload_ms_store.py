@@ -120,20 +120,30 @@ def main() -> int:
     if flight_id:
         base = f"{API_ROOT}/{app_id}/flights/{flight_id}/submissions"
         print(f"Creating Package Flight submission on flight {flight_id}…")
+        sub = _http_json("POST", base, token)
     else:
         base = f"{API_ROOT}/{app_id}/submissions"
-        print(f"Creating Store submission for app {app_id}…")
+        app_info = _http_json("GET", f"{API_ROOT}/{app_id}", token)
+        pending = app_info.get("pendingApplicationSubmission") or {}
+        if pending.get("id"):
+            print(f"Reusing pending Store submission {pending['id']}…")
+            sub = _http_json("GET", f"{base}/{pending['id']}", token)
+        else:
+            print(f"Creating Store submission for app {app_id}…")
+            sub = _http_json("POST", base, token)
 
-    sub = _http_json("POST", base, token)
     sub_id = sub["id"]
     sas_url = sub["fileUploadUrl"]
-    print(f"Created submission {sub_id}")
+    print(f"Using submission {sub_id}")
 
     # Mark existing packages for deletion and add new package entry
     pkg_key = "flightPackages" if flight_id else "applicationPackages"
-    packages = list(sub.get(pkg_key) or [])
-    for p in packages:
-        p["fileStatus"] = "PendingDelete"
+    packages = []
+    for p in list(sub.get(pkg_key) or []):
+        # Only mark already-uploaded packages PendingDelete; drop un-uploaded drafts
+        if p.get("fileStatus") == "Uploaded":
+            p["fileStatus"] = "PendingDelete"
+            packages.append(p)
     packages.append(
         {
             "fileName": pkg_path.name,
@@ -144,10 +154,23 @@ def main() -> int:
     )
     sub[pkg_key] = packages
 
-    # Zip the MSIX package as required by Partner Center blob upload
+    # Collect any PendingUpload listing images available in windows/store_assets
+    assets_dir = Path("windows/store_assets")
+    extra_files: list[Path] = []
+    for listing in (sub.get("listings") or {}).values():
+        base_listing = (listing or {}).get("baseListing") or {}
+        for img in base_listing.get("images") or []:
+            if img.get("fileStatus") == "PendingUpload":
+                cand = assets_dir / str(img.get("fileName", ""))
+                if cand.exists() and cand not in extra_files:
+                    extra_files.append(cand)
+
+    # Zip the MSIX/MSIXBundle (and any pending screenshots) as required by Partner Center blob upload
     zip_path = pkg_path.with_suffix(".upload.zip")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.write(pkg_path, arcname=pkg_path.name)
+        for ef in extra_files:
+            zf.write(ef, arcname=ef.name)
 
     print(f"Updating submission metadata ({pkg_path.name})…")
     _http_json("PUT", f"{base}/{sub_id}", token, sub)
