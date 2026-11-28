@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import maplibregl from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
 import type { LocationBreadcrumb, NodeSummary } from "@/lib/api";
 
 export interface GeofenceOverlay {
@@ -29,15 +29,9 @@ export interface PlacePreviewOverlay {
   radius_m: number;
 }
 
-const TILE_THEMES = {
-  dark: {
-    url: "/api/v1/map/tiles/dark_all/{z}/{x}/{y}.png",
-    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-  },
-  light: {
-    url: "/api/v1/map/tiles/voyager/{z}/{x}/{y}.png",
-    attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
-  },
+const OPENFREEMAP_STYLES = {
+  dark: "https://tiles.openfreemap.org/styles/dark",
+  light: "https://tiles.openfreemap.org/styles/liberty",
 } as const;
 
 const AVATAR_COLORS = [
@@ -107,6 +101,26 @@ function formatMph(speedMps?: number | null): string | null {
   return `${Math.round(speedMps * 2.23694)} mph`;
 }
 
+/** Build a 64-vertex GeoJSON polygon approximating a circle of `radiusMeters` around (lon, lat). */
+function makeCircleRing(lon: number, lat: number, radiusMeters: number, steps = 64): number[][] {
+  const coords: number[][] = [];
+  const latRad = (lat * Math.PI) / 180;
+  const metersPerDegLat = 111_320;
+  const metersPerDegLon = Math.max(1e-6, 111_320 * Math.cos(latRad));
+  const dLat = radiusMeters / metersPerDegLat;
+  const dLon = radiusMeters / metersPerDegLon;
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * 2 * Math.PI;
+    coords.push([lon + dLon * Math.cos(theta), lat + dLat * Math.sin(theta)]);
+  }
+  return coords;
+}
+
+const SOURCE_CIRCLES = "omk-circles";
+const SOURCE_PREVIEW = "omk-place-preview";
+const SOURCE_TRAIL_LINE = "omk-trail-line";
+const SOURCE_TRAIL_POINTS = "omk-trail-points";
+
 export function FleetGeoMap({
   nodes,
   geofences = [],
@@ -129,150 +143,253 @@ export function FleetGeoMap({
   heightClass?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const tileRef = useRef<L.TileLayer | null>(null);
-  const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const markersRef = useRef<maplibregl.Marker[]>([]);
   const fittedRef = useRef(false);
+  const styleReadyRef = useRef(false);
   const onClickRef = useRef(onMapClick);
   onClickRef.current = onMapClick;
 
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [styleTick, setStyleTick] = useState(0);
 
-  // Initialize Leaflet map once
+  // Initialize MapLibre GL map once with OpenFreeMap vector tiles
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const map = L.map(containerRef.current, {
-      center: [39.5, -98.35],
-      zoom: 4,
-      zoomControl: true,
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: OPENFREEMAP_STYLES.dark,
+      center: [-98.35, 39.5],
+      zoom: 3.6,
+      attributionControl: { compact: true },
     });
-    const tiles = L.tileLayer(TILE_THEMES.dark.url, {
-      attribution: TILE_THEMES.dark.attribution,
-      maxZoom: 19,
-    }).addTo(map);
-    const group = L.layerGroup().addTo(map);
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
 
-    map.on("click", (ev: L.LeafletMouseEvent) => {
+    map.on("style.load", () => {
+      styleReadyRef.current = true;
+      setStyleTick((t) => t + 1);
+    });
+
+    map.on("click", (ev) => {
       if (onClickRef.current) {
-        onClickRef.current(ev.latlng.lat, ev.latlng.lng);
+        onClickRef.current(ev.lngLat.lat, ev.lngLat.lng);
       }
     });
 
     mapRef.current = map;
-    tileRef.current = tiles;
-    layerGroupRef.current = group;
 
     return () => {
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
       map.remove();
       mapRef.current = null;
-      tileRef.current = null;
-      layerGroupRef.current = null;
+      styleReadyRef.current = false;
       fittedRef.current = false;
     };
   }, []);
 
-  // Switch tile theme
-  useEffect(() => {
-    if (!mapRef.current || !tileRef.current) return;
-    tileRef.current.remove();
-    tileRef.current = L.tileLayer(TILE_THEMES[theme].url, {
-      attribution: TILE_THEMES[theme].attribution,
-      maxZoom: 19,
-    }).addTo(mapRef.current);
-  }, [theme]);
-
-  // Update markers, Places (geofences), live Place preview & breadcrumb trail
+  // Switch OpenFreeMap vector style when user toggles Dark / Street
+  const prevThemeRef = useRef<"dark" | "light">("dark");
   useEffect(() => {
     const map = mapRef.current;
-    const group = layerGroupRef.current;
-    if (!map || !group) return;
+    if (!map || prevThemeRef.current === theme) return;
+    prevThemeRef.current = theme;
+    styleReadyRef.current = false;
+    map.setStyle(OPENFREEMAP_STYLES[theme]);
+  }, [theme]);
 
-    group.clearLayers();
-    const boundsPoints: [number, number][] = [];
+  // Render overlays (geofences, accuracy rings, preview circle, trail, markers)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
 
-    // 1. Draw Places (geofences)
+    // Clear old DOM markers
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    const boundsCoords: [number, number][] = [];
+
+    // 1. GeoJSON circles (Places geofences + accuracy rings)
+    const circleFeatures: GeoJSON.Feature<GeoJSON.Polygon>[] = [];
     for (const z of geofences) {
       const color = z.severity === "CRITICAL" ? "#ef4444" : "#10b981";
-      L.circle([z.lat, z.lon], {
-        radius: z.radius_m,
-        color,
-        weight: 2,
-        opacity: 0.8,
-        fillColor: color,
-        fillOpacity: 0.14,
-      })
-        .bindTooltip(
-          `Place: ${escapeHtml(z.name)} (${Math.round(z.radius_m)}m)`,
-          { direction: "top" },
-        )
-        .addTo(group);
-
-      // Center place label pin
-      const placeIcon = L.divIcon({
-        className: "openmeerkat-place-label",
-        html: `<div style="white-space:nowrap;padding:2px 7px;border-radius:9999px;background:rgba(15,23,42,0.88);border:1px solid ${color};color:#e2e8f0;font-size:10px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,0.4)">📍 ${escapeHtml(z.name)}</div>`,
-        iconSize: [0, 0],
-        iconAnchor: [0, 0],
+      circleFeatures.push({
+        type: "Feature",
+        properties: { color, fillOpacity: 0.16, strokeWidth: 2 },
+        geometry: {
+          type: "Polygon",
+          coordinates: [makeCircleRing(z.lon, z.lat, z.radius_m)],
+        },
       });
-      L.marker([z.lat, z.lon], { icon: placeIcon, interactive: false }).addTo(group);
 
-      boundsPoints.push([z.lat, z.lon]);
+      const labelEl = document.createElement("div");
+      labelEl.style.pointerEvents = "none";
+      labelEl.innerHTML = `<div style="white-space:nowrap;padding:2px 8px;border-radius:9999px;background:rgba(15,23,42,0.9);border:1px solid ${color};color:#f8fafc;font-size:10px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,0.45)">📍 ${escapeHtml(
+        z.name,
+      )}</div>`;
+      const placeMarker = new maplibregl.Marker({ element: labelEl, anchor: "center" })
+        .setLngLat([z.lon, z.lat])
+        .addTo(map);
+      markersRef.current.push(placeMarker);
+
+      boundsCoords.push([z.lon, z.lat]);
     }
 
-    // 2. Draw live Place Preview circle while creating a new Place
-    if (placePreview) {
-      L.circle([placePreview.lat, placePreview.lon], {
-        radius: placePreview.radius_m,
-        color: "#38bdf8",
-        weight: 2,
-        dashArray: "6 6",
-        fillColor: "#38bdf8",
-        fillOpacity: 0.18,
-      })
-        .bindTooltip(`New Place: ${escapeHtml(placePreview.name || "Place")} (${Math.round(placePreview.radius_m)}m)`)
-        .addTo(group);
-    }
-
-    // 3. Draw active Breadcrumb Movement Trail
-    if (activeTrail && activeTrail.points.length > 0) {
-      const latlngs: [number, number][] = activeTrail.points.map((p) => [p.lat, p.lon]);
-      if (latlngs.length >= 2) {
-        L.polyline(latlngs, {
-          color: "#38bdf8",
-          weight: 4,
-          opacity: 0.85,
-          lineJoin: "round",
-        }).addTo(group);
+    for (const n of nodes) {
+      const loc = n.last_location;
+      if (!loc || typeof loc.lat !== "number" || typeof loc.lon !== "number") continue;
+      if (loc.accuracy_m && loc.accuracy_m > 0 && loc.accuracy_m <= 25000) {
+        circleFeatures.push({
+          type: "Feature",
+          properties: { color: statusColor(n.status), fillOpacity: 0.08, strokeWidth: 1 },
+          geometry: {
+            type: "Polygon",
+            coordinates: [makeCircleRing(loc.lon, loc.lat, loc.accuracy_m)],
+          },
+        });
       }
-      activeTrail.points.forEach((p, idx) => {
+    }
+
+    const circleCollection: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: circleFeatures,
+    };
+    const existingCircles = map.getSource(SOURCE_CIRCLES) as maplibregl.GeoJSONSource | undefined;
+    if (existingCircles) {
+      existingCircles.setData(circleCollection);
+    } else {
+      map.addSource(SOURCE_CIRCLES, { type: "geojson", data: circleCollection });
+      map.addLayer({
+        id: "omk-circles-fill",
+        type: "fill",
+        source: SOURCE_CIRCLES,
+        paint: {
+          "fill-color": ["get", "color"],
+          "fill-opacity": ["get", "fillOpacity"],
+        },
+      });
+      map.addLayer({
+        id: "omk-circles-line",
+        type: "line",
+        source: SOURCE_CIRCLES,
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": ["get", "strokeWidth"],
+          "line-opacity": 0.85,
+        },
+      });
+    }
+
+    // 2. Live Place Preview dashed circle
+    const previewCollection: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: placePreview
+        ? [
+            {
+              type: "Feature",
+              properties: {},
+              geometry: {
+                type: "Polygon",
+                coordinates: [
+                  makeCircleRing(placePreview.lon, placePreview.lat, placePreview.radius_m),
+                ],
+              },
+            },
+          ]
+        : [],
+    };
+    const existingPreview = map.getSource(SOURCE_PREVIEW) as maplibregl.GeoJSONSource | undefined;
+    if (existingPreview) {
+      existingPreview.setData(previewCollection);
+    } else {
+      map.addSource(SOURCE_PREVIEW, { type: "geojson", data: previewCollection });
+      map.addLayer({
+        id: "omk-preview-fill",
+        type: "fill",
+        source: SOURCE_PREVIEW,
+        paint: { "fill-color": "#38bdf8", "fill-opacity": 0.18 },
+      });
+      map.addLayer({
+        id: "omk-preview-line",
+        type: "line",
+        source: SOURCE_PREVIEW,
+        paint: {
+          "line-color": "#38bdf8",
+          "line-width": 2,
+          "line-dasharray": [4, 4],
+        },
+      });
+    }
+
+    // 3. Breadcrumb movement trail
+    const trailCoords: [number, number][] =
+      activeTrail?.points.map((p) => [p.lon, p.lat] as [number, number]) ?? [];
+    const trailLineCollection: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features:
+        trailCoords.length >= 2
+          ? [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: { type: "LineString", coordinates: trailCoords },
+              },
+            ]
+          : [],
+    };
+    const existingLine = map.getSource(SOURCE_TRAIL_LINE) as maplibregl.GeoJSONSource | undefined;
+    if (existingLine) {
+      existingLine.setData(trailLineCollection);
+    } else {
+      map.addSource(SOURCE_TRAIL_LINE, { type: "geojson", data: trailLineCollection });
+      map.addLayer({
+        id: "omk-trail-line-layer",
+        type: "line",
+        source: SOURCE_TRAIL_LINE,
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: { "line-color": "#38bdf8", "line-width": 4, "line-opacity": 0.88 },
+      });
+    }
+
+    const trailPointFeatures: GeoJSON.Feature<GeoJSON.Point>[] =
+      activeTrail?.points.map((p, idx) => {
         const isFirst = idx === 0;
         const isLast = idx === activeTrail.points.length - 1;
-        const mph = formatMph(p.speed_mps);
-        const tsLabel = new Date(p.ts).toLocaleString();
-        const details = [
-          isFirst ? "Start" : isLast ? "Latest" : `Point #${idx + 1}`,
-          tsLabel,
-          p.zone ? `At ${p.zone}` : null,
-          mph,
-          p.battery_pct !== undefined ? `Batt ${Math.round(p.battery_pct)}%` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ");
-
-        L.circleMarker([p.lat, p.lon], {
-          radius: isFirst || isLast ? 6 : 4,
-          color: "#0f172a",
-          weight: 2,
-          fillColor: isFirst ? "#f59e0b" : isLast ? "#10b981" : "#38bdf8",
-          fillOpacity: 1,
-        })
-          .bindTooltip(escapeHtml(details), { direction: "top" })
-          .addTo(group);
+        return {
+          type: "Feature",
+          properties: {
+            color: isFirst ? "#f59e0b" : isLast ? "#10b981" : "#38bdf8",
+            radius: isFirst || isLast ? 6 : 4,
+          },
+          geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+        };
+      }) ?? [];
+    const trailPointsCollection: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: trailPointFeatures,
+    };
+    const existingPoints = map.getSource(SOURCE_TRAIL_POINTS) as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (existingPoints) {
+      existingPoints.setData(trailPointsCollection);
+    } else {
+      map.addSource(SOURCE_TRAIL_POINTS, { type: "geojson", data: trailPointsCollection });
+      map.addLayer({
+        id: "omk-trail-points-layer",
+        type: "circle",
+        source: SOURCE_TRAIL_POINTS,
+        paint: {
+          "circle-radius": ["get", "radius"],
+          "circle-color": ["get", "color"],
+          "circle-stroke-width": 2,
+          "circle-stroke-color": "#0f172a",
+        },
       });
     }
 
-    // 4. Draw People & Device markers
+    // 4. People & Device DOM Markers
     for (const n of nodes) {
       const loc = n.last_location;
       if (!loc || typeof loc.lat !== "number" || typeof loc.lon !== "number") continue;
@@ -290,36 +407,15 @@ export function FleetGeoMap({
             }${Math.round(n.battery_pct)}%</div>`
           : "";
 
-      const icon = isPersonOrMobile
-        ? L.divIcon({
-            className: "openmeerkat-person-pin",
-            html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:9999px;background:${bg};border:3px solid ${color};box-shadow:0 0 16px ${color}99;color:#ffffff;font-weight:800;font-size:14px;font-family:system-ui,sans-serif;letter-spacing:0.03em">${escapeHtml(
-              initials,
-            )}${battPill}</div>`,
-            iconSize: [40, 40],
-            iconAnchor: [20, 20],
-            popupAnchor: [0, -22],
-          })
-        : L.divIcon({
-            className: "openmeerkat-map-pin",
-            html: `<div style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px;background:#0f172a;border:2.5px solid ${color};box-shadow:0 0 14px ${color}80;font-size:15px;">${deviceBadgeGlyph(
-              n.device_class,
-            )}</div>`,
-            iconSize: [34, 34],
-            iconAnchor: [17, 17],
-            popupAnchor: [0, -18],
-          });
-
-      if (loc.accuracy_m && loc.accuracy_m > 0 && loc.accuracy_m <= 25000) {
-        L.circle([loc.lat, loc.lon], {
-          radius: loc.accuracy_m,
-          color,
-          weight: 1,
-          opacity: 0.3,
-          fillColor: color,
-          fillOpacity: 0.06,
-        }).addTo(group);
-      }
+      const el = document.createElement("div");
+      el.style.cursor = "pointer";
+      el.innerHTML = isPersonOrMobile
+        ? `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:9999px;background:${bg};border:3px solid ${color};box-shadow:0 0 16px ${color}99;color:#ffffff;font-weight:800;font-size:14px;font-family:system-ui,sans-serif;letter-spacing:0.03em">${escapeHtml(
+            initials,
+          )}${battPill}</div>`
+        : `<div style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9999px;background:#0f172a;border:2.5px solid ${color};box-shadow:0 0 14px ${color}80;font-size:15px;">${deviceBadgeGlyph(
+            n.device_class,
+          )}</div>`;
 
       const mph = formatMph(loc.speed_mps);
       const battLine =
@@ -340,14 +436,14 @@ export function FleetGeoMap({
       const popupHtml = `
         <div style="min-width:210px;font-family:system-ui,sans-serif;color:#0f172a">
           <div style="font-weight:700;font-size:14px;margin-bottom:2px">${escapeHtml(n.hostname)}</div>
-          <div style="font-size:12px;color:#475569;margin-bottom:6px">
+          <div style="font-size:12px;color:#334155;margin-bottom:6px">
             Circle: <strong>${escapeHtml(n.client_group)}</strong> · ${escapeHtml(n.platform || n.device_class || "device")} ·
             <strong style="color:${color}">${escapeHtml(n.status)}</strong>
           </div>
           <div style="font-size:12px;font-weight:600;margin-bottom:4px;color:#0f172a">
             ${escapeHtml(statsLine)}
           </div>
-          <div style="font-size:11px;color:#64748b;margin-bottom:8px">
+          <div style="font-size:11px;color:#475569;margin-bottom:8px">
             ${loc.lat.toFixed(5)}, ${loc.lon.toFixed(5)}${loc.accuracy_m ? ` (±${Math.round(loc.accuracy_m)}m)` : ""}<br/>
             Updated: ${escapeHtml(updatedLine)}
           </div>
@@ -357,35 +453,41 @@ export function FleetGeoMap({
         </div>
       `;
 
-      L.marker([loc.lat, loc.lon], { icon })
-        .bindPopup(popupHtml)
-        .addTo(group);
+      const popup = new maplibregl.Popup({ offset: 22 }).setHTML(popupHtml);
+      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat([loc.lon, loc.lat])
+        .setPopup(popup)
+        .addTo(map);
+      markersRef.current.push(marker);
 
-      boundsPoints.push([loc.lat, loc.lon]);
+      boundsCoords.push([loc.lon, loc.lat]);
     }
 
-    // Fit map to active breadcrumb trail when newly selected
-    if (activeTrail && activeTrail.points.length >= 2) {
-      map.fitBounds(
-        L.latLngBounds(activeTrail.points.map((p) => [p.lat, p.lon] as [number, number])),
-        { padding: [60, 60], maxZoom: 15 },
-      );
+    // Auto-fit bounds on active trail or initial load
+    if (trailCoords.length >= 2) {
+      const bounds = new maplibregl.LngLatBounds(trailCoords[0], trailCoords[0]);
+      for (const c of trailCoords) bounds.extend(c);
+      map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 500 });
       fittedRef.current = true;
-    } else if (!fittedRef.current && boundsPoints.length > 0) {
+    } else if (!fittedRef.current && boundsCoords.length > 0) {
       fittedRef.current = true;
-      if (boundsPoints.length === 1) {
-        map.setView(boundsPoints[0], 13);
+      if (boundsCoords.length === 1) {
+        map.jumpTo({ center: boundsCoords[0], zoom: 13 });
       } else {
-        map.fitBounds(L.latLngBounds(boundsPoints), { padding: [50, 50], maxZoom: 14 });
+        const bounds = new maplibregl.LngLatBounds(boundsCoords[0], boundsCoords[0]);
+        for (const c of boundsCoords) bounds.extend(c);
+        map.fitBounds(bounds, { padding: 50, maxZoom: 14, duration: 400 });
       }
     }
-  }, [nodes, geofences, activeTrail, placePreview]);
+  }, [nodes, geofences, activeTrail, placePreview, styleTick]);
 
   // Smooth flyTo when user clicks a person, device, or Place in the sidebar
   useEffect(() => {
     if (!focusTarget || !mapRef.current) return;
-    mapRef.current.flyTo([focusTarget.lat, focusTarget.lon], focusTarget.zoom ?? 14, {
-      duration: 0.7,
+    mapRef.current.flyTo({
+      center: [focusTarget.lon, focusTarget.lat],
+      zoom: focusTarget.zoom ?? 14,
+      duration: 700,
     });
   }, [focusTarget]);
 
@@ -395,12 +497,14 @@ export function FleetGeoMap({
 
   return (
     <div className="relative overflow-hidden rounded-xl border bg-card">
-      <div className="absolute right-3 top-3 z-[400] flex items-center gap-1.5 rounded-md border bg-background/90 p-1 text-xs backdrop-blur">
+      <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-md border bg-background/90 p-1 text-xs backdrop-blur">
         <button
           type="button"
           onClick={() => setTheme("dark")}
           className={`rounded px-2 py-1 font-medium ${
-            theme === "dark" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+            theme === "dark"
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           Dark
@@ -409,7 +513,9 @@ export function FleetGeoMap({
           type="button"
           onClick={() => setTheme("light")}
           className={`rounded px-2 py-1 font-medium ${
-            theme === "light" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+            theme === "light"
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           Street
@@ -417,7 +523,7 @@ export function FleetGeoMap({
       </div>
 
       {activeBanner && (
-        <div className="absolute left-1/2 top-3 z-[400] -translate-x-1/2 rounded-full border border-emerald-500/60 bg-background/95 px-4 py-1.5 text-xs font-medium text-emerald-300 shadow-lg backdrop-blur">
+        <div className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-full border border-emerald-500/60 bg-background/95 px-4 py-1.5 text-xs font-medium text-emerald-300 shadow-lg backdrop-blur">
           {activeBanner}
         </div>
       )}
