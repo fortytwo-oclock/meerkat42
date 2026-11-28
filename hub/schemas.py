@@ -26,6 +26,18 @@ class AlertRuleCreate(BaseModel):
     enabled: bool = True
 
 
+class ExternalAlertIngest(BaseModel):
+    source: str = Field(default="email", max_length=32)  # email | webhook | watchdog
+    type: str = Field(default="email_alert", max_length=64)
+    subject: str = Field(min_length=1, max_length=255)
+    severity: str = Field(default="WARNING", max_length=16)
+    message: str = Field(min_length=1, max_length=4000)
+    node_id: Optional[str] = Field(default=None, max_length=128)
+    group_slug: Optional[str] = Field(default=None, max_length=64)
+    sender: Optional[str] = Field(default=None, max_length=255)
+    resolve: bool = False
+
+
 class ChannelCreate(BaseModel):
     name: str
     kind: str  # discord | slack | smtp | webhook

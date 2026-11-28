@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.db.session import get_session
@@ -14,12 +16,15 @@ from hub.deps import (
     viewer_scope,
 )
 from hub.license_manager import LicenseManager
+from hub.models import ClientGroup, Node, Tenant
 from hub.models.alert import AlertMetric, AlertState, Comparator, Severity
+from hub.models.node import DeviceClass, NodeStatus
 from hub.repositories import alerts as alerts_repo
 from hub.repositories import groups as groups_repo
-from hub.schemas import AlertRuleCreate
+from hub.schemas import AlertRuleCreate, ExternalAlertIngest
 
 router = APIRouter()
+_SAFE_SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 
 
 @router.get("/alerts")
@@ -49,6 +54,108 @@ async def active_alerts(
             for e in events
         ],
         "total": len(events),
+    }
+
+
+@router.post("/alerts/ingest", status_code=201)
+async def ingest_external_alert(
+    req: ExternalAlertIngest,
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    _: Principal = Depends(require_admin),
+) -> dict:
+    """Ingest a structured alert from an external source (Cloudflare Email-to-Alert, UPS/NAS SMTP, webhooks)."""
+    try:
+        severity = Severity(req.severity.strip().upper())
+    except ValueError:
+        raise HTTPException(status_code=422, detail="severity must be INFO, WARNING, HIGH, or CRITICAL")
+
+    source_slug = _SAFE_SLUG_RE.sub("-", req.source.strip().lower()).strip("-") or "email"
+    alert_type = _SAFE_SLUG_RE.sub("_", req.type.strip().lower()).strip("_")[:64] or "email_alert"
+    subject = req.subject.strip()[:255]
+    now = datetime.now(timezone.utc)
+
+    # Resolve or auto-provision the virtual gateway node for this tenant's external alerts
+    if req.node_id:
+        row = await session.execute(
+            select(Node)
+            .join(ClientGroup, Node.group_id == ClientGroup.id)
+            .where(Node.node_id == req.node_id, ClientGroup.tenant_id == tenant_id)
+        )
+        node = row.scalar_one_or_none()
+        if node is None:
+            raise HTTPException(status_code=404, detail="Target node not found in tenant")
+    else:
+        tenant = await session.get(Tenant, tenant_id)
+        tenant_slug = tenant.slug if tenant else "default"
+        if req.group_slug:
+            group = await groups_repo.get_by_slug(session, tenant_id, req.group_slug)
+            if group is None:
+                raise HTTPException(status_code=404, detail="Client group not found")
+        else:
+            existing_groups = await groups_repo.list_groups(session, tenant_id)
+            if existing_groups:
+                group = next(
+                    (g for g in existing_groups if g.slug == "default"),
+                    existing_groups[0],
+                )
+            else:
+                group = await groups_repo.get_or_create(session, tenant_id, "Default")
+
+        virtual_node_id = f"external-{source_slug}-{tenant_slug}"[:128]
+        node = await session.get(Node, virtual_node_id)
+        if node is None:
+            node = Node(
+                node_id=virtual_node_id,
+                group_id=group.id,
+                hostname=f"External {source_slug.title()} Alerts",
+                os=f"appliance/{source_slug}",
+                platform="linux",
+                device_class=DeviceClass.IOT.value,
+                status=NodeStatus.ONLINE,
+                last_seen=now,
+                labels={"virtual_alert_source": source_slug, "managed_by": "edge-ingest"},
+            )
+            session.add(node)
+            await session.flush()
+        else:
+            node.status = NodeStatus.ONLINE
+            node.last_seen = now
+
+    if req.resolve:
+        await alerts_repo.resolve_by_type(session, node.node_id, alert_type, subject=subject)
+        await session.commit()
+        return {
+            "resolved": True,
+            "node_id": node.node_id,
+            "type": alert_type,
+            "subject": subject,
+        }
+
+    message = req.message.strip()
+    if req.sender and f"From: {req.sender}" not in message:
+        message = f"[From: {req.sender}] {message}"
+    message = message[:4000]
+
+    event = await alerts_repo.open_or_update_event(
+        session,
+        node_id=node.node_id,
+        type_=alert_type,
+        subject=subject,
+        severity=severity,
+        message=message,
+        value=None,
+        rule_id=None,
+    )
+    await session.commit()
+    return {
+        "id": event.id,
+        "node_id": event.node_id,
+        "severity": event.severity.value if hasattr(event.severity, "value") else event.severity,
+        "type": event.type,
+        "subject": event.subject,
+        "state": event.state.value if hasattr(event.state, "value") else event.state,
+        "suppressed": event.suppressed,
     }
 
 
