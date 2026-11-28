@@ -129,9 +129,17 @@ class Settings(BaseSettings):
     # maps "<slug>.openmeerkat.com" to Tenant.slug). Empty = single-host mode.
     cloud_base_domain: str = ""
     cloud_primary_url: str = "https://app.openmeerkat.com"
-    cloud_reserved_subdomains: str = "www,api,app,docs,status,mail,cdn,admin,default"
+    cloud_reserved_subdomains: str = "www,api,app,docs,status,mail,cdn,admin,default,clerk,accounts,clkmail"
     edge_ingest_url: str = "https://ingest.openmeerkat.com"
     edge_admin_secret: str = ""
+
+    # --- Clerk Cloud Authentication (optional dual-mode) ---------------
+    # Leave empty on self-hosted hubs to keep 100% standalone built-in auth.
+    clerk_publishable_key: str = ""
+    clerk_secret_key: str = ""
+    clerk_issuer: str = ""
+    clerk_jwks_url: str = ""
+    clerk_jwt_key: str = ""
 
     # --- Built-in Model Context Protocol (MCP) AI Server ---------------
     mcp_enabled: bool = True

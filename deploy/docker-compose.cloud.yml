@@ -78,6 +78,11 @@ services:
       BILLING_SMTP_PASSWORD: ${BILLING_SMTP_PASSWORD:-}
       BILLING_SMTP_SSL: ${BILLING_SMTP_SSL:-false}
       BILLING_SMTP_STARTTLS: ${BILLING_SMTP_STARTTLS:-true}
+      CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
+      CLERK_ISSUER: ${CLERK_ISSUER:-}
+      CLERK_JWKS_URL: ${CLERK_JWKS_URL:-}
+      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -127,9 +132,12 @@ services:
       dockerfile: deploy/Dockerfile.frontend
       args:
         HUB_URL: http://hub:8080
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
     restart: unless-stopped
     environment:
       HUB_URL: http://hub:8080
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
     depends_on:
       hub:
         condition: service_healthy

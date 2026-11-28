@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { api, setAdminToken } from "@/lib/api";
+import { ClerkSignInWidget, isClerkEnabled } from "@/components/clerk-provider-bridge";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,10 +23,14 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .currentPrincipal()
-      .then(() => router.replace("/portal"))
-      .catch(() => {});
+    const checkAndRedirect = () => {
+      api
+        .currentPrincipal()
+        .then(() => router.replace("/portal"))
+        .catch(() => {});
+    };
+    checkAndRedirect();
+    window.addEventListener("meerkat:auth-changed", checkAndRedirect);
     api
       .branding()
       .then((b) => {
@@ -41,6 +46,9 @@ export default function LoginPage() {
         }
       })
       .catch(() => {});
+    return () => {
+      window.removeEventListener("meerkat:auth-changed", checkAndRedirect);
+    };
   }, [router]);
 
   async function onAccountSubmit(e: React.FormEvent) {
@@ -105,7 +113,7 @@ export default function LoginPage() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Email &amp; Password
+              {isClerkEnabled ? "Account / Social" : "Email & Password"}
             </button>
             <button
               type="button"
@@ -124,45 +132,49 @@ export default function LoginPage() {
           </div>
 
           {mode === "account" ? (
-            <form onSubmit={onAccountSubmit} className="space-y-3">
-              <div className="space-y-1.5">
-                <label htmlFor="login-email" className="text-xs font-medium text-muted-foreground">
-                  Email
-                </label>
-                <Input
-                  id="login-email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="login-password" className="text-xs font-medium text-muted-foreground">
-                  Password
-                </label>
-                <Input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-              {error && (
-                <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  {error}
-                </p>
-              )}
-              <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? "Signing in…" : "Sign In"}
-              </Button>
-            </form>
+            isClerkEnabled ? (
+              <ClerkSignInWidget />
+            ) : (
+              <form onSubmit={onAccountSubmit} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="login-email" className="text-xs font-medium text-muted-foreground">
+                    Email
+                  </label>
+                  <Input
+                    id="login-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="login-password" className="text-xs font-medium text-muted-foreground">
+                    Password
+                  </label>
+                  <Input
+                    id="login-password"
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                {error && (
+                  <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" className="w-full" disabled={submitting}>
+                  {submitting ? "Signing in…" : "Sign In"}
+                </Button>
+              </form>
+            )
           ) : (
             <form onSubmit={onTokenSubmit} className="space-y-3">
               <div className="space-y-1.5">
@@ -199,12 +211,14 @@ export default function LoginPage() {
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
-            <span>Need an account?</span>
-            <Link href="/signup" className="font-medium text-primary underline underline-offset-2">
-              Create workspace →
-            </Link>
-          </div>
+          {!isClerkEnabled && (
+            <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
+              <span>Need an account?</span>
+              <Link href="/signup" className="font-medium text-primary underline underline-offset-2">
+                Create workspace →
+              </Link>
+            </div>
+          )}
         </CardContent>
       </Card>
     </main>

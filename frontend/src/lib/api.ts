@@ -768,6 +768,29 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  authProviders: () =>
+    j<{
+      clerk_enabled: boolean;
+      clerk_publishable_key: string;
+      clerk_issuer: string;
+      password_auth_enabled: boolean;
+    }>(`/api/v1/auth/providers`),
+
+  exchangeClerkSession: (clerkToken: string) =>
+    j<{
+      token: string;
+      email: string;
+      display_name: string;
+      clerk_user_id: string;
+      is_new_user: boolean;
+      principal: PrincipalInfo;
+      tenant: { id: string; slug: string; name: string };
+    }>(`/api/v1/auth/clerk/exchange`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${clerkToken}` },
+      body: JSON.stringify({ token: clerkToken }),
+    }),
+
   portalSummary: () =>
     j<{
       principal: PrincipalInfo;

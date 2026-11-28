@@ -269,6 +269,214 @@ async def login_account(
     }
 
 
+class ClerkExchangeRequest(BaseModel):
+    token: str | None = Field(default=None, max_length=8192)
+    workspace_name: str | None = Field(default=None, max_length=200)
+    display_name: str | None = Field(default=None, max_length=200)
+
+
+@router.get("/auth/providers")
+async def list_auth_providers() -> dict:
+    """Public discovery endpoint letting web & mobile apps detect whether Clerk is enabled."""
+    from hub.clerk_auth import derive_clerk_issuer, is_clerk_configured
+
+    settings = get_settings()
+    enabled = is_clerk_configured(settings)
+    return {
+        "clerk_enabled": enabled,
+        "clerk_publishable_key": settings.clerk_publishable_key.strip() if enabled else "",
+        "clerk_issuer": derive_clerk_issuer(settings) if enabled else "",
+        "password_auth_enabled": True,
+    }
+
+
+@router.post("/auth/clerk/exchange")
+async def exchange_clerk_session(
+    request: Request,
+    background: BackgroundTasks,
+    body: ClerkExchangeRequest | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Verify a Clerk RS256 session JWT and exchange it for a long-lived Hub session token.
+
+    - Matches existing accounts by `clerk_user_id`, or links seamlessly by verified `email`
+      (preserving existing devices, enrollment tokens, and Stripe subscriptions).
+    - Auto-provisions an isolated Tenant + Owner token for brand-new Clerk sign-ups.
+    - Works identically for OpenMeerkat Cloud web, OpenMeerkat mobile, and the Family & Friends app.
+    """
+    from hub.clerk_auth import (
+        ClerkAuthError,
+        is_clerk_configured,
+        verify_clerk_session_token,
+    )
+
+    settings = get_settings()
+    if not is_clerk_configured(settings):
+        raise HTTPException(
+            status_code=503,
+            detail="Clerk authentication is not enabled on this Hub.",
+        )
+
+    raw_jwt = ""
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        raw_jwt = auth_header[7:].strip()
+    if not raw_jwt and body and body.token:
+        raw_jwt = body.token.strip()
+    if not raw_jwt:
+        raise HTTPException(status_code=401, detail="Missing Clerk session token.")
+
+    try:
+        clerk_user = await verify_clerk_session_token(raw_jwt, settings)
+    except ClerkAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    email = _normalize_email(clerk_user.email)
+    now = datetime.now(timezone.utc)
+    is_new_user = False
+
+    # 1. Lookup by immutable Clerk user ID first
+    account = (
+        await session.execute(
+            select(UserAccount).where(UserAccount.clerk_user_id == clerk_user.clerk_user_id)
+        )
+    ).scalar_one_or_none()
+
+    # 2. Fallback: link an existing email/password account ONLY when Clerk verified the email
+    if account is None:
+        by_email = (
+            await session.execute(select(UserAccount).where(UserAccount.email == email))
+        ).scalar_one_or_none()
+        if by_email is not None:
+            if not clerk_user.email_verified:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Please verify your email address in Clerk before linking this existing account.",
+                )
+            if by_email.clerk_user_id and by_email.clerk_user_id != clerk_user.clerk_user_id:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This email is already linked to a different Clerk identity.",
+                )
+            by_email.clerk_user_id = clerk_user.clerk_user_id
+            account = by_email
+
+    # 3. Brand-new user -> auto-provision isolated Tenant + Default Group + Owner Account
+    if account is None:
+        is_new_user = True
+        local_part = email.split("@", 1)[0]
+        display_name = (
+            (body.display_name if body else None)
+            or clerk_user.display_name
+            or local_part
+        ).strip()[:200] or local_part
+        workspace_seed = (
+            (body.workspace_name if body else None)
+            or clerk_user.org_slug
+            or display_name
+            or local_part
+        )
+        workspace_name = (
+            (body.workspace_name if body else None)
+            or f"{display_name}'s Workspace"
+        ).strip()[:200]
+        slug = await _allocate_tenant_slug(session, workspace_seed)
+
+        tenant = Tenant(slug=slug, name=workspace_name, is_active=True)
+        session.add(tenant)
+        await session.flush()
+
+        session.add(
+            ClientGroup(
+                tenant_id=tenant.id,
+                slug="default",
+                name="Default",
+                description="Default device group",
+            )
+        )
+
+        account = UserAccount(
+            tenant_id=tenant.id,
+            email=email,
+            clerk_user_id=clerk_user.clerk_user_id,
+            display_name=display_name,
+            # Random high-entropy unusable password so Clerk-only users cannot be password-guessed
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+            role=Role.OWNER,
+            is_active=True,
+            last_login_at=now,
+        )
+        session.add(account)
+        await session.flush()
+    else:
+        if not account.is_active:
+            raise HTTPException(status_code=403, detail="Account is disabled.")
+        tenant = await session.get(Tenant, account.tenant_id)
+        if tenant is None or not tenant.is_active:
+            raise HTTPException(status_code=403, detail="Workspace is inactive.")
+        account.last_login_at = now
+        if clerk_user.display_name and not account.display_name:
+            account.display_name = clerk_user.display_name[:200]
+
+    role = Role(account.role) if not isinstance(account.role, Role) else account.role
+    tok, raw_token = await tokens_repo.create(
+        session,
+        tenant_id=tenant.id,
+        name=f"clerk:{email}",
+        role=role,
+        group_id=None,
+        created_by=email,
+    )
+    await remote_repo.append_audit(
+        session,
+        tenant_id=tenant.id,
+        actor=email,
+        action="account.clerk_register" if is_new_user else "account.clerk_login",
+        target_type="user_account",
+        target_id=account.id,
+        details={
+            "clerk_user_id": clerk_user.clerk_user_id,
+            "token_id": tok.id,
+        },
+    )
+    await session.commit()
+
+    if is_new_user:
+        portal_url = f"{settings.cloud_primary_url.rstrip('/')}/portal"
+        background.add_task(
+            send_transactional_email,
+            to_email=email,
+            subject="Welcome to OpenMeerkat — Your Workspace Is Ready",
+            body=(
+                f"Hi {account.display_name},\n\n"
+                f"Your OpenMeerkat workspace '{tenant.name}' ({tenant.slug}) is ready.\n\n"
+                f"Open your Customer Portal to add your first device or upgrade your plan:\n"
+                f"{portal_url}\n\n"
+                "Always on lookout,\nThe OpenMeerkat Team\n"
+            ),
+            settings=settings,
+        )
+
+    return {
+        "token": raw_token,
+        "email": account.email,
+        "display_name": account.display_name,
+        "clerk_user_id": account.clerk_user_id,
+        "is_new_user": is_new_user,
+        "principal": {
+            "label": tok.name,
+            "role": role.value,
+            "tenant_id": tenant.id,
+            "group_id": None,
+        },
+        "tenant": {
+            "id": tenant.id,
+            "slug": tenant.slug,
+            "name": tenant.name,
+        },
+    }
+
+
 @router.get("/auth/portal")
 async def portal_summary(
     request: Request,

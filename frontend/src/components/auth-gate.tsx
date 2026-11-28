@@ -8,6 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { api, setAdminToken, type PrincipalInfo } from "@/lib/api";
+import {
+  ClerkNavControls,
+  ClerkSignInWidget,
+  isClerkEnabled,
+} from "@/components/clerk-provider-bridge";
 
 const PUBLIC_PATHS = new Set(["/login", "/signup"]);
 
@@ -43,6 +48,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     checkAuth();
+    const onAuthChanged = () => {
+      checkAuth();
+    };
+    window.addEventListener("meerkat:auth-changed", onAuthChanged);
     api
       .branding()
       .then((b) => {
@@ -58,6 +67,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {});
+    return () => {
+      window.removeEventListener("meerkat:auth-changed", onAuthChanged);
+    };
   }, [checkAuth, pathname]);
 
   const handleAccountLogin = async (e: React.FormEvent) => {
@@ -150,7 +162,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                Email &amp; Password
+                {isClerkEnabled ? "Account / Social" : "Email & Password"}
               </button>
               <button
                 type="button"
@@ -169,45 +181,49 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             </div>
 
             {mode === "account" ? (
-              <form onSubmit={handleAccountLogin} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label htmlFor="gate-email" className="text-xs font-medium text-muted-foreground">
-                    Email
-                  </label>
-                  <Input
-                    id="gate-email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="you@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    autoFocus
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="gate-password" className="text-xs font-medium text-muted-foreground">
-                    Password
-                  </label>
-                  <Input
-                    id="gate-password"
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                </div>
-                {error && (
-                  <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                    {error}
-                  </p>
-                )}
-                <Button type="submit" className="w-full" disabled={submitting}>
-                  {submitting ? "Signing in…" : "Sign In"}
-                </Button>
-              </form>
+              isClerkEnabled ? (
+                <ClerkSignInWidget />
+              ) : (
+                <form onSubmit={handleAccountLogin} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="gate-email" className="text-xs font-medium text-muted-foreground">
+                      Email
+                    </label>
+                    <Input
+                      id="gate-email"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      autoFocus
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="gate-password" className="text-xs font-medium text-muted-foreground">
+                      Password
+                    </label>
+                    <Input
+                      id="gate-password"
+                      type="password"
+                      autoComplete="current-password"
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  {error && (
+                    <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                      {error}
+                    </p>
+                  )}
+                  <Button type="submit" className="w-full" disabled={submitting}>
+                    {submitting ? "Signing in…" : "Sign In"}
+                  </Button>
+                </form>
+              )
             ) : (
               <form onSubmit={handleTokenLogin} className="space-y-3">
                 <div className="space-y-1.5">
@@ -245,12 +261,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
-              <span>New to {productName}?</span>
-              <Link href="/signup" className="font-medium text-primary underline underline-offset-2">
-                Create a free workspace →
-              </Link>
-            </div>
+            {!isClerkEnabled && (
+              <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
+                <span>New to {productName}?</span>
+                <Link href="/signup" className="font-medium text-primary underline underline-offset-2">
+                  Create a free workspace →
+                </Link>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -292,9 +310,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 </Link>
               </nav>
             </div>
-            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleLogout}>
-              Sign out
-            </Button>
+            {isClerkEnabled ? (
+              <ClerkNavControls onLocalSignOut={handleLogout} />
+            ) : (
+              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleLogout}>
+                Sign out
+              </Button>
+            )}
           </div>
         </div>
       )}
