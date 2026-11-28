@@ -592,21 +592,38 @@ export default function PortalPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Server className="h-4 w-4 text-emerald-400" />
-                Android Management App &amp; Installable Mobile PWA
+                Mobile &amp; Desktop Apps (iOS, Android, Windows &amp; PWA)
               </CardTitle>
               <p className="text-xs text-muted-foreground">
-                Monitor your fleet, acknowledge alerts, and optionally track your phone from anywhere. Install the
-                full-screen web app directly from Chrome or Safari, or sideload the native Android APK.
+                Monitor your fleet, acknowledge alerts, and keep checking in even when your phone screen turns off.
+                Install the native app or add this portal to your Home Screen as a zero-install PWA.
               </p>
             </CardHeader>
             <CardContent className="flex flex-wrap items-center gap-3 text-xs">
               <a
-                href="https://github.com/fortytwo-oclock/meerkat42/releases/latest/download/openmeerkat-android.apk"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="/downloads/openmeerkat-android.apk"
+                download="openmeerkat-android.apk"
                 className="inline-flex h-9 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground hover:opacity-90"
               >
-                Download Android APK
+                Download Android APK (v1.0.4)
+                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+              </a>
+              <a
+                href="https://openmeerkat.com/testflight/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center rounded-md border border-input bg-background px-4 font-medium text-foreground hover:bg-muted"
+              >
+                iPhone / iPad / Mac (TestFlight)
+                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+              </a>
+              <a
+                href="https://apps.microsoft.com/detail/9NFXH2PKGGRV"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center rounded-md border border-input bg-background px-4 font-medium text-foreground hover:bg-muted"
+              >
+                Windows (Microsoft Store)
                 <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
               </a>
               <span className="text-muted-foreground">
