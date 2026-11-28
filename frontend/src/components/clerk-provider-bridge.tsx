@@ -103,6 +103,7 @@ export function OptionalClerkProvider({
       signUpUrl="/signup"
       signInFallbackRedirectUrl="/portal"
       signUpFallbackRedirectUrl="/portal"
+      afterSignOutUrl="/login"
     >
       <ClerkHubSessionBridge />
       {children}
@@ -160,10 +161,7 @@ export function ClerkNavControls({
 
   return (
     <div className="flex items-center gap-2">
-      <UserButton
-        afterSignOutUrl="/login"
-        appearance={clerkDarkAppearance}
-      />
+      <UserButton appearance={clerkDarkAppearance} />
       <button
         type="button"
         onClick={async () => {
