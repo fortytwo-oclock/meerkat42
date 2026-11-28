@@ -120,6 +120,8 @@ class Settings(BaseSettings):
     cloud_base_domain: str = ""
     cloud_primary_url: str = "https://app.openmeerkat.com"
     cloud_reserved_subdomains: str = "www,api,app,docs,status,mail,cdn,admin,default"
+    edge_ingest_url: str = "https://ingest.openmeerkat.com"
+    edge_admin_secret: str = ""
 
     # --- Built-in Model Context Protocol (MCP) AI Server ---------------
     mcp_enabled: bool = True

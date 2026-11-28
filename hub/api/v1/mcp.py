@@ -603,7 +603,7 @@ async def _dispatch_tool(
             return _tool_err("Forbidden: action1_deploy_updates requires admin role.")
 
         try:
-            a1 = get_action1_client()
+            a1 = await get_action1_client(session=session, tenant_id=tenant_id)
             if name == "action1_list_updates":
                 limit = int(args.get("limit", 50))
                 org_id = args.get("org_id")

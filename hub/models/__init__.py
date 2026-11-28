@@ -13,11 +13,12 @@ from hub.models.license import LicenseRecord
 from hub.models.metric import MetricPoint, MetricRollup
 from hub.models.node import ClientGroup, Node
 from hub.models.remote import AuditEvent, RemoteCommand
-from hub.models.tenant import Tenant
+from hub.models.tenant import Tenant, TenantSettings
 from hub.models.vault import ConfigBackup
 
 __all__ = [
     "Tenant",
+    "TenantSettings",
     "ClientGroup",
     "Node",
     "RemoteCommand",

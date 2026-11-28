@@ -104,6 +104,7 @@ export interface AlertRule {
 
 export interface Branding {
   white_label: boolean;
+  source?: "dashboard" | "license" | "default";
   product_name: string;
   logo_url: string | null;
   primary_color: string | null;
@@ -441,11 +442,92 @@ export const api = {
       licensed: boolean;
       configured: boolean;
       enabled: boolean;
+      toggle_enabled?: boolean;
+      source?: "dashboard" | "env" | "none";
       provider_name: string;
       issuer_url: string | null;
+      client_id?: string;
+      redirect_uri?: string;
+      allowed_domain?: string;
+      has_client_secret?: boolean;
       authorization_endpoint: string | null;
       scopes: string;
     }>(`/api/v1/sso/config`),
+
+  updateSsoConfig: (body: {
+    enabled: boolean;
+    provider_name: string;
+    issuer_url: string;
+    client_id: string;
+    client_secret?: string;
+    clear_secret?: boolean;
+    redirect_uri: string;
+    scopes?: string;
+    allowed_domain?: string;
+  }) =>
+    j<{
+      licensed: boolean;
+      configured: boolean;
+      enabled: boolean;
+      toggle_enabled?: boolean;
+      source?: "dashboard" | "env" | "none";
+      provider_name: string;
+      issuer_url: string | null;
+      client_id?: string;
+      redirect_uri?: string;
+      allowed_domain?: string;
+      has_client_secret?: boolean;
+      authorization_endpoint: string | null;
+      scopes: string;
+    }>(`/api/v1/sso/config`, { method: "PUT", body: JSON.stringify(body) }),
+
+  clearSsoConfig: () =>
+    j<{
+      licensed: boolean;
+      configured: boolean;
+      enabled: boolean;
+      source?: "dashboard" | "env" | "none";
+      provider_name: string;
+      issuer_url: string | null;
+      scopes: string;
+    }>(`/api/v1/sso/config`, { method: "DELETE" }),
+
+  updateBranding: (body: {
+    product_name: string;
+    logo_url: string;
+    primary_color: string;
+  }) => j<Branding>(`/api/v1/branding`, { method: "PUT", body: JSON.stringify(body) }),
+
+  customIngest: () =>
+    j<{
+      licensed: boolean;
+      hostname: string | null;
+      status: string | null;
+      cname_target: string;
+      edge_sync_available: boolean;
+    }>(`/api/v1/custom-ingest`),
+
+  updateCustomIngest: (hostname: string) =>
+    j<{
+      licensed: boolean;
+      hostname: string | null;
+      status: string | null;
+      cname_target: string;
+      edge_synced?: boolean;
+      edge_sync_available: boolean;
+    }>(`/api/v1/custom-ingest`, {
+      method: "PUT",
+      body: JSON.stringify({ hostname }),
+    }),
+
+  deleteCustomIngest: () =>
+    j<{
+      licensed: boolean;
+      hostname: string | null;
+      status: string | null;
+      cname_target: string;
+      edge_sync_available: boolean;
+    }>(`/api/v1/custom-ingest`, { method: "DELETE" }),
 
   exportAuditLogsText: async (format: "ndjson" | "json" = "ndjson") => {
     const res = await fetch(`${BASE}/api/v1/audit/export?format=${format}`, {
@@ -544,10 +626,41 @@ export const api = {
   action1Status: () =>
     j<{
       configured: boolean;
+      source?: "dashboard" | "env" | "none";
       region: string;
+      client_id?: string;
+      has_client_secret?: boolean;
       default_org_id: string | null;
       supported_regions: string[];
     }>(`/api/v1/integrations/action1/status`),
+  updateAction1Config: (body: {
+    region: string;
+    client_id: string;
+    client_secret?: string;
+    default_org_id?: string;
+  }) =>
+    j<{
+      configured: boolean;
+      source?: "dashboard" | "env" | "none";
+      region: string;
+      client_id?: string;
+      has_client_secret?: boolean;
+      default_org_id: string | null;
+      supported_regions: string[];
+    }>(`/api/v1/integrations/action1/config`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  clearAction1Config: () =>
+    j<{
+      configured: boolean;
+      source?: "dashboard" | "env" | "none";
+      region: string;
+      client_id?: string;
+      has_client_secret?: boolean;
+      default_org_id: string | null;
+      supported_regions: string[];
+    }>(`/api/v1/integrations/action1/config`, { method: "DELETE" }),
   action1Endpoints: () =>
     j<{ org_id: string; total: number; items: Record<string, unknown>[] }>(
       `/api/v1/integrations/action1/endpoints`,

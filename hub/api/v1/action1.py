@@ -12,18 +12,31 @@ from hub.db.session import get_session
 from hub.deps import Principal, authenticate, get_tenant_id, require_admin
 from hub.integrations.action1 import ACTION1_REGIONS, Action1Client, Action1Error
 from hub.repositories import remote as remote_repo
+from hub.repositories import tenant_settings as ts_repo
 
 router = APIRouter(prefix="/integrations/action1")
 
 
-def get_action1_client() -> Action1Client:
+class Action1ConfigUpdate(BaseModel):
+    region: str = Field(default="NorthAmerica", max_length=32)
+    client_id: str = Field(default="", max_length=255)
+    client_secret: str = Field(default="", max_length=512)
+    default_org_id: str = Field(default="", max_length=128)
+
+
+async def get_action1_client(
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+) -> Action1Client:
     settings = get_settings()
+    row = await ts_repo.get_settings_row(session, tenant_id)
+    creds, _source = ts_repo.resolve_action1_credentials(settings, row)
     try:
         return Action1Client(
-            client_id=settings.action1_client_id,
-            client_secret=settings.action1_client_secret,
-            region=settings.action1_region,
-            default_org_id=settings.action1_org_id,
+            client_id=creds["client_id"],
+            client_secret=creds["client_secret"],
+            region=creds["region"],
+            default_org_id=creds["org_id"],
         )
     except Action1Error as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -34,12 +47,106 @@ def _raise_action1(exc: Action1Error) -> HTTPException:
 
 
 @router.get("/status")
-async def action1_status(_: Principal = Depends(authenticate)) -> dict:
+async def action1_status(
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    _: Principal = Depends(authenticate),
+) -> dict:
     settings = get_settings()
+    row = await ts_repo.get_settings_row(session, tenant_id)
+    creds, source = ts_repo.resolve_action1_credentials(settings, row)
     return {
-        "configured": bool(settings.action1_client_id and settings.action1_client_secret),
-        "region": settings.action1_region,
-        "default_org_id": settings.action1_org_id or None,
+        "configured": source != "none",
+        "source": source,
+        "region": creds["region"],
+        "client_id": creds["client_id"] if source == "dashboard" else "",
+        "has_client_secret": bool(creds["client_secret"]),
+        "default_org_id": creds["org_id"] or None,
+        "supported_regions": list(ACTION1_REGIONS.keys()),
+    }
+
+
+@router.put("/config")
+async def update_action1_config(
+    req: Action1ConfigUpdate,
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    principal: Principal = Depends(require_admin),
+) -> dict:
+    """Save per-tenant Action1 API credentials from the Dashboard UI (overrides server env vars)."""
+    region = req.region.strip() or "NorthAmerica"
+    if region not in ACTION1_REGIONS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported Action1 region '{region}'. Choose one of: {', '.join(ACTION1_REGIONS.keys())}",
+        )
+    row = await ts_repo.get_or_create_settings_row(session, tenant_id)
+    row.action1_region = region
+    row.action1_client_id = req.client_id.strip() or None
+    if req.client_secret.strip():
+        row.action1_client_secret = req.client_secret.strip()
+    row.action1_org_id = req.default_org_id.strip() or None
+
+    await remote_repo.append_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=principal.label,
+        action="action1.config_updated",
+        target_type="tenant_settings",
+        target_id=tenant_id,
+        details={
+            "region": region,
+            "has_client_id": bool(row.action1_client_id),
+            "has_client_secret": bool(row.action1_client_secret),
+            "default_org_id": row.action1_org_id,
+        },
+    )
+    await session.commit()
+
+    creds, source = ts_repo.resolve_action1_credentials(get_settings(), row)
+    return {
+        "configured": source != "none",
+        "source": source,
+        "region": creds["region"],
+        "client_id": creds["client_id"] if source == "dashboard" else "",
+        "has_client_secret": bool(creds["client_secret"]),
+        "default_org_id": creds["org_id"] or None,
+        "supported_regions": list(ACTION1_REGIONS.keys()),
+    }
+
+
+@router.delete("/config")
+async def clear_action1_config(
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    principal: Principal = Depends(require_admin),
+) -> dict:
+    """Clear Dashboard-saved Action1 credentials (reverts to server env vars if present)."""
+    row = await ts_repo.get_settings_row(session, tenant_id)
+    if row is not None:
+        row.action1_region = None
+        row.action1_client_id = None
+        row.action1_client_secret = None
+        row.action1_org_id = None
+        await remote_repo.append_audit(
+            session,
+            tenant_id=tenant_id,
+            actor=principal.label,
+            action="action1.config_cleared",
+            target_type="tenant_settings",
+            target_id=tenant_id,
+            details={},
+        )
+        await session.commit()
+
+    creds, source = ts_repo.resolve_action1_credentials(get_settings(), row)
+    return {
+        "configured": source != "none",
+        "source": source,
+        "region": creds["region"],
+        "client_id": "",
+        "has_client_secret": bool(creds["client_secret"]),
+        "default_org_id": creds["org_id"] or None,
         "supported_regions": list(ACTION1_REGIONS.keys()),
     }
 
