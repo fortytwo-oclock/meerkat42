@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^7.10.10",
+    "@clerk/ui": "^1.46.0",
     "@types/leaflet": "^1.9.23",
     "class-variance-authority": "0.7.0",
     "clsx": "2.1.1",

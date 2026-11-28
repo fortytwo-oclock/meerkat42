@@ -9,6 +9,7 @@ import {
   useAuth,
   useClerk,
 } from "@clerk/nextjs";
+import { dark } from "@clerk/ui/themes";
 import { api, getAdminToken, setAdminToken } from "@/lib/api";
 
 export const CLERK_PUBLISHABLE_KEY =
@@ -17,24 +18,49 @@ export const CLERK_PUBLISHABLE_KEY =
 export const isClerkEnabled = Boolean(CLERK_PUBLISHABLE_KEY);
 
 const clerkDarkAppearance = {
+  theme: dark,
   variables: {
     colorPrimary: "#10b981",
+    colorPrimaryForeground: "#042f2e",
     colorBackground: "#0d1321",
-    colorInputBackground: "#070b14",
-    colorInputText: "#f8fafc",
-    colorText: "#f8fafc",
-    colorTextSecondary: "#94a3b8",
+    colorForeground: "#f8fafc",
+    colorMuted: "#1e293b",
+    colorMutedForeground: "#cbd5e1",
+    colorNeutral: "#e2e8f0",
+    colorInput: "#070b14",
+    colorInputForeground: "#f8fafc",
+    colorBorder: "#334155",
+    colorDanger: "#f87171",
     borderRadius: "0.5rem",
   },
   elements: {
-    card: "bg-card border border-border shadow-none",
-    headerTitle: "text-foreground",
-    headerSubtitle: "text-muted-foreground",
+    card: "bg-[#0d1321] border border-slate-700/80 shadow-xl",
+    modalContent: "bg-[#0d1321] text-slate-50 border border-slate-700",
+    navbar: "bg-[#090e1a] border-r border-slate-800 text-slate-100",
+    navbarButton: "text-slate-200 hover:text-white hover:bg-slate-800/80",
+    pageScrollBox: "bg-[#0d1321] text-slate-50",
+    profileSectionTitleText: "text-slate-100 font-semibold",
+    profileSectionContent: "text-slate-200",
+    profileSectionPrimaryButton: "text-emerald-400 hover:text-emerald-300",
+    accordionTriggerButton: "text-slate-100 hover:bg-slate-800/70",
+    badge: "bg-slate-800 text-slate-100 border border-slate-700",
+    userButtonPopoverCard: "bg-[#0d1321] border border-slate-700 text-slate-50",
+    userButtonPopoverActionButton: "text-slate-100 hover:bg-slate-800",
+    userButtonPopoverActionButtonText: "text-slate-100",
+    userButtonPopoverActionButtonIcon: "text-slate-300",
+    userButtonPopoverFooter: "bg-[#090e1a] border-t border-slate-800",
+    headerTitle: "text-slate-50",
+    headerSubtitle: "text-slate-300",
     socialButtonsBlockButton:
-      "bg-background border border-border text-foreground hover:bg-muted",
+      "bg-[#070b14] border border-slate-700 text-slate-100 hover:bg-slate-800",
+    socialButtonsBlockButtonText: "text-slate-100",
+    formFieldLabel: "text-slate-200",
     formFieldInput:
-      "bg-background border-border text-foreground",
-    footerActionLink: "text-primary hover:text-primary/80",
+      "bg-[#070b14] border border-slate-700 text-slate-50 placeholder:text-slate-400",
+    footerActionText: "text-slate-300",
+    footerActionLink: "text-emerald-400 hover:text-emerald-300",
+    dividerText: "text-slate-300",
+    dividerLine: "bg-slate-700",
   },
 };
 
@@ -161,7 +187,10 @@ export function ClerkNavControls({
 
   return (
     <div className="flex items-center gap-2">
-      <UserButton appearance={clerkDarkAppearance} />
+      <UserButton
+        appearance={clerkDarkAppearance}
+        userProfileProps={{ appearance: clerkDarkAppearance }}
+      />
       <button
         type="button"
         onClick={async () => {
