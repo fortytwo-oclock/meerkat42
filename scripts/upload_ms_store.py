@@ -126,8 +126,15 @@ def main() -> int:
         app_info = _http_json("GET", f"{API_ROOT}/{app_id}", token)
         pending = app_info.get("pendingApplicationSubmission") or {}
         if pending.get("id"):
-            print(f"Reusing pending Store submission {pending['id']}…")
-            sub = _http_json("GET", f"{base}/{pending['id']}", token)
+            print(f"Inspecting pending Store submission {pending['id']}…")
+            existing = _http_json("GET", f"{base}/{pending['id']}", token)
+            if existing.get("status") == "CommitFailed":
+                print(f"Deleting CommitFailed submission {pending['id']} and creating a fresh one…")
+                _http_json("DELETE", f"{base}/{pending['id']}", token)
+                sub = _http_json("POST", base, token)
+            else:
+                print(f"Reusing pending Store submission {pending['id']} (status={existing.get('status')})…")
+                sub = existing
         else:
             print(f"Creating Store submission for app {app_id}…")
             sub = _http_json("POST", base, token)
