@@ -13,10 +13,12 @@ class EmbeddedDeviceAgent {
   EmbeddedDeviceAgent({
     required this.nodeId,
     this.defaultInterval = const Duration(seconds: 15),
+    this.locationProvider,
   });
 
   final String nodeId;
   final Duration defaultInterval;
+  final Future<DeviceLocation?> Function()? locationProvider;
 
   WebSocket? _socket;
   Timer? _pushTimer;
@@ -143,7 +145,7 @@ class EmbeddedDeviceAgent {
     onStatusChanged?.call();
 
     ws.add(jsonEncode(buildHandshake(config)));
-    _sendTelemetry(onStatusChanged);
+    unawaited(_sendTelemetry(onStatusChanged));
     _schedulePush(defaultInterval, onStatusChanged);
 
     ws.listen(
@@ -179,12 +181,29 @@ class EmbeddedDeviceAgent {
 
   void _schedulePush(Duration interval, void Function()? onStatusChanged) {
     _pushTimer?.cancel();
-    _pushTimer = Timer.periodic(interval, (_) => _sendTelemetry(onStatusChanged));
+    _pushTimer = Timer.periodic(interval, (_) {
+      unawaited(_sendTelemetry(onStatusChanged));
+    });
   }
 
-  void _sendTelemetry(void Function()? onStatusChanged) {
+  Future<void> sendNow({void Function()? onStatusChanged}) async {
+    await _sendTelemetry(onStatusChanged);
+  }
+
+  Future<void> _sendTelemetry(void Function()? onStatusChanged) async {
     final ws = _socket;
     if (ws == null || !_running) return;
+    if (includeLocation && locationProvider != null) {
+      try {
+        final fresh = await locationProvider!();
+        if (fresh != null) {
+          lastLocation = fresh;
+        }
+      } catch (_) {
+        // Keep last known fix if GPS temporarily unavailable.
+      }
+    }
+    if (!_running || _socket != ws) return;
     ws.add(jsonEncode(buildTelemetryFrame()));
     lastSentAt = DateTime.now();
     onStatusChanged?.call();

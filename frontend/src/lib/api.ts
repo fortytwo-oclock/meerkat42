@@ -258,6 +258,27 @@ export const api = {
     return j<{ nodes: NodeSummary[]; total: number }>(`/api/v1/nodes${suffix}`);
   },
   node: (id: string) => j<any>(`/api/v1/nodes/${encodeURIComponent(id)}`),
+  updateNode: (
+    id: string,
+    body: {
+      hostname?: string;
+      client_group?: string;
+      create_group?: boolean;
+      device_class?: DeviceClass;
+      location?: {
+        lat: number;
+        lon: number;
+        accuracy_m?: number;
+        zone?: string;
+        source?: string;
+      };
+      clear_location?: boolean;
+    },
+  ) =>
+    j<NodeSummary>(`/api/v1/nodes/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
   deleteNode: (id: string) =>
     j<{ deleted: string }>(`/api/v1/nodes/${encodeURIComponent(id)}`, {
       method: "DELETE",
@@ -294,6 +315,11 @@ export const api = {
       body: JSON.stringify({ license_token }),
     }),
   groups: () => j<{ groups: Group[] }>(`/api/v1/groups`),
+  createGroup: (name: string, description?: string) =>
+    j<{ id: string; slug: string; name: string }>(`/api/v1/groups`, {
+      method: "POST",
+      body: JSON.stringify({ name, description: description || null }),
+    }),
 
   alertRules: () => j<{ rules: AlertRule[] }>(`/api/v1/alert-rules`),
   createAlertRule: (body: Record<string, unknown>) =>

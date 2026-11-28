@@ -3,11 +3,20 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hub.db.session import get_session
-from hub.deps import Principal, get_metric_store, get_tenant_id, require_admin, viewer_scope
-from hub.models.node import NodeStatus
+from hub.deps import (
+    Principal,
+    get_metric_store,
+    get_tenant_id,
+    get_tenant_license_manager,
+    require_admin,
+    viewer_scope,
+)
+from hub.license_manager import LicenseManager
+from hub.models.node import NodeStatus, VALID_DEVICE_CLASSES
 from hub.repositories import groups as groups_repo
 from hub.repositories import nodes as nodes_repo
 from hub.repositories import remote as remote_repo
@@ -17,6 +26,23 @@ from hub.timeseries.base import extract_scalars
 from hub.ws.bus import bus
 
 router = APIRouter()
+
+
+class NodeLocationUpdate(BaseModel):
+    lat: float = Field(..., ge=-90.0, le=90.0)
+    lon: float = Field(..., ge=-180.0, le=180.0)
+    accuracy_m: float | None = Field(default=None, ge=0.0)
+    zone: str | None = Field(default=None, max_length=128)
+    source: str | None = Field(default="manual", max_length=64)
+
+
+class NodeUpdateRequest(BaseModel):
+    hostname: str | None = Field(default=None, min_length=1, max_length=255)
+    client_group: str | None = Field(default=None, min_length=1, max_length=200)
+    create_group: bool = False
+    device_class: str | None = Field(default=None, max_length=32)
+    location: NodeLocationUpdate | None = None
+    clear_location: bool = False
 
 
 def _summary(node, group_slug: str) -> dict:
@@ -103,6 +129,108 @@ async def get_node(
         "last_location": node.last_location,
         "latest_telemetry": node.last_telemetry,
     }
+
+
+@router.patch("/nodes/{node_id}")
+async def update_node(
+    node_id: str,
+    req: NodeUpdateRequest,
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    lm: LicenseManager = Depends(get_tenant_license_manager),
+    principal: Principal = Depends(require_admin),
+) -> dict:
+    """Rename a device, move it to another room/client group, reclassify it, or update its geo pin."""
+    node = await nodes_repo.get_for_tenant(session, tenant_id, node_id)
+    if not node:
+        raise HTTPException(status_code=404, detail=f"Node {node_id} not found")
+
+    labels = dict(node.labels) if isinstance(node.labels, dict) else {}
+    changes: dict[str, object] = {}
+
+    if req.hostname is not None:
+        cleaned = req.hostname.strip()
+        if not cleaned:
+            raise HTTPException(status_code=422, detail="Device name cannot be blank")
+        node.hostname = cleaned[:255]
+        labels["custom_hostname"] = True
+        changes["hostname"] = node.hostname
+
+    group_slug: str | None = None
+    if req.client_group is not None:
+        raw_group = req.client_group.strip()
+        if not raw_group:
+            raise HTTPException(status_code=422, detail="Room / group cannot be blank")
+        target = await groups_repo.get_by_slug(session, tenant_id, groups_repo.slugify(raw_group))
+        if target is None:
+            if req.create_group:
+                target = await groups_repo.get_or_create(session, tenant_id, raw_group)
+            else:
+                raise HTTPException(status_code=404, detail=f"Group '{raw_group}' not found")
+        node.group_id = target.id
+        group_slug = target.slug
+        labels["custom_group"] = True
+        changes["client_group"] = target.slug
+
+    if req.device_class is not None:
+        dc = req.device_class.strip().lower()
+        if dc not in VALID_DEVICE_CLASSES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid device_class. Choose one of: {', '.join(sorted(VALID_DEVICE_CLASSES))}",
+            )
+        node.device_class = dc
+        labels["custom_device_class"] = True
+        changes["device_class"] = dc
+
+    if req.clear_location:
+        node.last_location = None
+        changes["location"] = None
+    elif req.location is not None:
+        loc = nodes_repo.sanitize_location(
+            {
+                "lat": req.location.lat,
+                "lon": req.location.lon,
+                "accuracy_m": req.location.accuracy_m,
+                "zone": req.location.zone,
+                "source": req.location.source or "manual",
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        if loc is None:
+            raise HTTPException(status_code=422, detail="Invalid coordinates")
+        node.last_location = loc
+        changes["location"] = loc
+        if lm.has_feature("geofencing"):
+            from hub.ee.geofencing import evaluate_geofences
+
+            await evaluate_geofences(session, tenant_id, node)
+
+    node.labels = labels
+
+    if group_slug is None:
+        groups = {g.id: g.slug for g in await groups_repo.list_groups(session, tenant_id)}
+        group_slug = groups.get(node.group_id, "default")
+
+    await remote_repo.append_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=principal.label,
+        action="node.updated",
+        target_type="node",
+        target_id=node.node_id,
+        details=changes,
+    )
+    await session.commit()
+    await bus.publish(
+        {
+            "type": "node.connected",
+            "node_id": node.node_id,
+            "tenant_id": tenant_id,
+            "group_id": node.group_id,
+        }
+    )
+    return _summary(node, group_slug)
 
 
 @router.delete("/nodes/{node_id}")

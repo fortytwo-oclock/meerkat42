@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Battery, Cpu, Laptop, MapPin, Server, Smartphone } from "lucide-react";
+import { Battery, Cpu, Laptop, MapPin, Pencil, Server, Smartphone } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/status-badge";
@@ -29,9 +29,13 @@ function DeviceIcon({ deviceClass }: { deviceClass?: DeviceClass }) {
 export function FleetMatrix({
   group,
   deviceClass,
+  refreshKey = 0,
+  onEditDevice,
 }: {
   group?: string;
   deviceClass?: DeviceClass;
+  refreshKey?: number;
+  onEditDevice?: (node: NodeSummary) => void;
 }) {
   const [nodes, setNodes] = useState<NodeSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,7 +58,7 @@ export function FleetMatrix({
     refresh();
     const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   const { connected } = useLiveStream((e) => {
     if (e.type === "telemetry" && e.node_id && e.scalars) {
@@ -114,76 +118,96 @@ export function FleetMatrix({
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {nodes.map((n) => (
-            <Link key={n.node_id} href={`/nodes/${encodeURIComponent(n.node_id)}`}>
-              <Card className="transition-colors hover:border-primary/40">
-                <CardContent className="space-y-3 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <DeviceIcon deviceClass={n.device_class} />
-                        <span className="truncate font-medium">{n.hostname}</span>
+            <div key={n.node_id} className="group relative">
+              <Link href={`/nodes/${encodeURIComponent(n.node_id)}`}>
+                <Card className="transition-colors hover:border-primary/40">
+                  <CardContent className="space-y-3 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <DeviceIcon deviceClass={n.device_class} />
+                          <span className="truncate font-medium">{n.hostname}</span>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {n.client_group}
+                          {n.platform ? ` · ${n.platform}` : ""}
+                        </div>
                       </div>
-                      <div className="text-xs text-muted-foreground">
-                        {n.client_group}
-                        {n.platform ? ` · ${n.platform}` : ""}
+                      <div className="flex shrink-0 items-center gap-1">
+                        <StatusBadge status={n.status} />
                       </div>
                     </div>
-                    <StatusBadge status={n.status} />
-                  </div>
 
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="space-y-0.5">
-                      <div>CPU {n.cpu_usage_pct.toFixed(0)}%</div>
-                      <div>RAM {n.ram_usage_pct.toFixed(0)}%</div>
-                      <div>load {n.load_1.toFixed(2)}</div>
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="space-y-0.5">
+                        <div>CPU {n.cpu_usage_pct.toFixed(0)}%</div>
+                        <div>RAM {n.ram_usage_pct.toFixed(0)}%</div>
+                        <div>load {n.load_1.toFixed(2)}</div>
+                      </div>
+                      <Sparkline
+                        values={cpuHistory.current[n.node_id] ?? [n.cpu_usage_pct]}
+                        color="hsl(var(--primary))"
+                      />
                     </div>
-                    <Sparkline
-                      values={cpuHistory.current[n.node_id] ?? [n.cpu_usage_pct]}
-                      color="hsl(var(--primary))"
-                    />
-                  </div>
 
-                  <div className="flex flex-wrap gap-1">
-                    {n.battery_pct !== undefined && n.battery_pct !== null && (
-                      <Badge variant="secondary" className="gap-1">
-                        <Battery className="h-3 w-3" />
-                        {n.battery_pct.toFixed(0)}%
-                      </Badge>
-                    )}
-                    {n.last_location && (
-                      <Badge variant="secondary" className="gap-1">
-                        <MapPin className="h-3 w-3" />
-                        {n.last_location.zone ||
-                          `${n.last_location.lat.toFixed(2)}, ${n.last_location.lon.toFixed(2)}`}
-                      </Badge>
-                    )}
-                    {n.containers_total > 0 && (
-                      <Badge variant="secondary">
-                        {n.containers_running}/{n.containers_total} ctr
-                      </Badge>
-                    )}
-                    {n.crash_loop_count > 0 && (
-                      <Badge variant="destructive">{n.crash_loop_count} crash-loop</Badge>
-                    )}
-                    {n.container_updates_available > 0 && (
-                      <Badge variant="warning">
-                        {n.container_updates_available} image update
-                      </Badge>
-                    )}
-                    {n.zfs_pools_count > 0 && (
-                      <Badge variant={n.zfs_degraded_count > 0 ? "destructive" : "secondary"}>
-                        zfs {n.zfs_pools_count}
-                        {n.zfs_degraded_count > 0 ? ` · ${n.zfs_degraded_count} degraded` : ""}
-                      </Badge>
-                    )}
-                  </div>
+                    <div className="flex flex-wrap gap-1">
+                      {n.battery_pct !== undefined && n.battery_pct !== null && (
+                        <Badge variant="secondary" className="gap-1">
+                          <Battery className="h-3 w-3" />
+                          {n.battery_pct.toFixed(0)}%
+                        </Badge>
+                      )}
+                      {n.last_location && (
+                        <Badge variant="secondary" className="gap-1">
+                          <MapPin className="h-3 w-3" />
+                          {n.last_location.zone ||
+                            `${n.last_location.lat.toFixed(2)}, ${n.last_location.lon.toFixed(2)}`}
+                        </Badge>
+                      )}
+                      {n.containers_total > 0 && (
+                        <Badge variant="secondary">
+                          {n.containers_running}/{n.containers_total} ctr
+                        </Badge>
+                      )}
+                      {n.crash_loop_count > 0 && (
+                        <Badge variant="destructive">{n.crash_loop_count} crash-loop</Badge>
+                      )}
+                      {n.container_updates_available > 0 && (
+                        <Badge variant="warning">
+                          {n.container_updates_available} image update
+                        </Badge>
+                      )}
+                      {n.zfs_pools_count > 0 && (
+                        <Badge variant={n.zfs_degraded_count > 0 ? "destructive" : "secondary"}>
+                          zfs {n.zfs_pools_count}
+                          {n.zfs_degraded_count > 0 ? ` · ${n.zfs_degraded_count} degraded` : ""}
+                        </Badge>
+                      )}
+                    </div>
 
-                  <div className="text-xs text-muted-foreground">
-                    seen {timeAgo(n.last_seen)}
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span>seen {timeAgo(n.last_seen)}</span>
+                      {onEditDevice && (
+                        <button
+                          type="button"
+                          aria-label={`Rename or move ${n.hostname}`}
+                          title="Rename, move room, or pin location"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onEditDevice(n);
+                          }}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit
+                        </button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            </div>
           ))}
         </div>
       )}

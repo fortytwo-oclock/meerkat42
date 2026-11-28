@@ -171,10 +171,13 @@ async def upsert_handshake(
         session.add(node)
     elif await get_for_tenant(session, tenant_id, node_id) is None:
         raise ValueError("node_id is already registered to another tenant")
-    node.hostname = hostname or node.hostname
+    labels = node.labels if isinstance(node.labels, dict) else {}
+    if not labels.get("custom_hostname"):
+        node.hostname = hostname or node.hostname
     node.arch = arch or node.arch
     if norm_dc := _normalize_device_class(device_class):
-        node.device_class = norm_dc
+        if not labels.get("custom_device_class"):
+            node.device_class = norm_dc
     if norm_plat := _normalize_platform(platform):
         node.platform = norm_plat
     if isinstance(hardware_info, dict) and hardware_info:
@@ -183,11 +186,15 @@ async def upsert_handshake(
     node.remote_ip = remote_ip
     node.status = NodeStatus.ONLINE
     node.last_seen = now
-    # Only re-home the node if the agent explicitly reports a non-default group.
-    if client_group and client_group.lower() != "default":
+    # Only re-home the node if the operator has not explicitly moved it and
+    # the agent reports a non-default group.
+    if not labels.get("custom_group") and client_group and client_group.lower() != "default":
         node.group_id = group.id
     await session.flush()
     return node
+
+
+sanitize_location = _sanitize_location
 
 
 async def record_telemetry(

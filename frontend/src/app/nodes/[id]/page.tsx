@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -15,21 +16,29 @@ import {
   Battery,
   Cpu,
   MapPin,
+  Pencil,
   Radio,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/status-badge";
+import { DeviceEditModal } from "@/components/device-edit-modal";
 import { useLiveStream } from "@/hooks/useLiveStream";
 import {
   api,
   type BackupMeta,
+  type Group,
   type MetricSeries,
   type PrincipalInfo,
   type RemoteCommand,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+const FleetGeoMap = dynamic(
+  () => import("@/components/fleet-geo-map").then((m) => m.FleetGeoMap),
+  { ssr: false },
+);
 
 const DIAGNOSTICS = [
   ["uptime", "Uptime"],
@@ -69,6 +78,8 @@ export default function NodeDetailPage() {
   const [emergencyEnabled, setEmergencyEnabled] = useState(false);
   const [totp, setTotp] = useState("");
   const [emergencyGrant, setEmergencyGrant] = useState<string | null>(null);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [editOpen, setEditOpen] = useState(false);
 
   const loadBackups = async () => {
     try {
@@ -78,8 +89,18 @@ export default function NodeDetailPage() {
       setBackups(null);
     }
   };
+  const reloadNodeAndGroups = async () => {
+    try {
+      const [n, g] = await Promise.all([api.node(id), api.groups()]);
+      setNode(n);
+      setGroups(g.groups);
+    } catch {
+      // Ignore transient refresh errors
+    }
+  };
   useEffect(() => {
     api.currentPrincipal().then(setPrincipal).catch(() => setPrincipal(null));
+    api.groups().then((res) => setGroups(res.groups)).catch(() => setGroups([]));
   }, [id]);
   useEffect(() => {
     loadBackups();
@@ -320,7 +341,22 @@ export default function NodeDetailPage() {
             {node.agent_version ?? "?"}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setEditOpen(true)}
+          >
+            <Pencil className="mr-1.5 h-3.5 w-3.5" />
+            Rename / Move
+          </Button>
+          <Link
+            href="/map"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-medium hover:bg-muted"
+          >
+            <MapPin className="h-3.5 w-3.5" />
+            Geo Map
+          </Link>
           <Button
             size="sm"
             variant={liveTail ? "default" : "outline"}
@@ -340,73 +376,137 @@ export default function NodeDetailPage() {
         <p className="text-xs text-muted-foreground">{liveTailMsg}</p>
       )}
 
-      {(hardware || battery || location) && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {hardware && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-1.5 text-sm">
-                  <Cpu className="h-4 w-4 text-muted-foreground" />
-                  Hardware
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-xs text-muted-foreground">
-                {Boolean(hardware.vendor || hardware.model) && (
-                  <div className="font-medium text-foreground">
-                    {[hardware.vendor, hardware.model].filter(Boolean).join(" ")}
-                  </div>
-                )}
-                {Boolean(hardware.cpu) && <div>CPU: {String(hardware.cpu)}</div>}
-                {Boolean(hardware.cpu_cores) && <div>Cores: {String(hardware.cpu_cores)}</div>}
-              </CardContent>
-            </Card>
-          )}
-
-          {battery && battery.pct !== undefined && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-1.5 text-sm">
-                  <Battery className="h-4 w-4 text-muted-foreground" />
-                  Power &amp; Battery
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-xs text-muted-foreground">
-                <div className="text-base font-semibold text-foreground">
-                  {battery.pct.toFixed(0)}% {battery.charging ? "(Charging)" : "(On battery)"}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {hardware && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-1.5 text-sm">
+                <Cpu className="h-4 w-4 text-muted-foreground" />
+                Hardware
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1 text-xs text-muted-foreground">
+              {Boolean(hardware.vendor || hardware.model) && (
+                <div className="font-medium text-foreground">
+                  {[hardware.vendor, hardware.model].filter(Boolean).join(" ")}
                 </div>
-                {battery.temperature_c !== undefined && (
-                  <div>Battery temp: {battery.temperature_c.toFixed(1)} °C</div>
-                )}
-              </CardContent>
-            </Card>
-          )}
+              )}
+              {Boolean(hardware.cpu) && <div>CPU: {String(hardware.cpu)}</div>}
+              {Boolean(hardware.cpu_cores) && <div>Cores: {String(hardware.cpu_cores)}</div>}
+            </CardContent>
+          </Card>
+        )}
 
-          {location && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-1.5 text-sm">
-                  <MapPin className="h-4 w-4 text-muted-foreground" />
-                  Device Tracking
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-xs text-muted-foreground">
+        {battery && battery.pct !== undefined && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-1.5 text-sm">
+                <Battery className="h-4 w-4 text-muted-foreground" />
+                Power &amp; Battery
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1 text-xs text-muted-foreground">
+              <div className="text-base font-semibold text-foreground">
+                {battery.pct.toFixed(0)}% {battery.charging ? "(Charging)" : "(On battery)"}
+              </div>
+              {battery.temperature_c !== undefined && (
+                <div>Battery temp: {battery.temperature_c.toFixed(1)} °C</div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
+              <MapPin className="h-4 w-4 text-muted-foreground" />
+              Device Location
+            </CardTitle>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs"
+              onClick={() => setEditOpen(true)}
+            >
+              {location ? "Edit Pin" : "Pin Location"}
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-1 text-xs text-muted-foreground">
+            {location ? (
+              <>
                 {location.zone && <div className="font-medium text-foreground">{location.zone}</div>}
                 <div>
                   {location.lat.toFixed(5)}, {location.lon.toFixed(5)}
                   {location.accuracy_m ? ` (±${Math.round(location.accuracy_m)}m)` : ""}
                 </div>
-                <a
-                  href={`https://www.openstreetmap.org/?mlat=${location.lat}&mlon=${location.lon}#map=15/${location.lat}/${location.lon}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-block text-primary underline underline-offset-4"
-                >
-                  Open in Map →
-                </a>
-              </CardContent>
-            </Card>
-          )}
-        </div>
+                {location.source && <div>Source: {location.source}</div>}
+                <div className="flex items-center gap-3 pt-1">
+                  <Link href="/map" className="text-primary underline underline-offset-4">
+                    Fleet Geo Map →
+                  </Link>
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${location.lat}&mlon=${location.lon}#map=15/${location.lat}/${location.lon}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  >
+                    OpenStreetMap
+                  </a>
+                </div>
+              </>
+            ) : (
+              <p>
+                No GPS coordinates reported yet. Pin manually here, use browser GPS, or enable location tracking in the mobile app.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {location && (
+        <Card className="min-w-0 overflow-hidden">
+          <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+            <CardTitle className="flex items-center gap-1.5 text-base">
+              <MapPin className="h-4 w-4 text-primary" />
+              Live Geo Position
+            </CardTitle>
+            <Link
+              href="/map"
+              className="text-xs text-primary underline underline-offset-4"
+            >
+              Open Full Fleet Map →
+            </Link>
+          </CardHeader>
+          <CardContent>
+            <FleetGeoMap
+              nodes={[
+                {
+                  node_id: node.node_id,
+                  hostname: node.hostname,
+                  arch: node.arch ?? null,
+                  platform: node.platform ?? null,
+                  device_class: node.device_class,
+                  client_group: node.client_group,
+                  status: node.status,
+                  last_seen: node.last_seen ?? null,
+                  agent_version: node.agent_version ?? null,
+                  cpu_usage_pct: t.host?.cpu_usage_pct ?? 0,
+                  ram_usage_pct: t.host?.ram_usage_pct ?? 0,
+                  load_1: t.host?.load_1 ?? 0,
+                  last_location: location,
+                  battery_pct: battery?.pct ?? null,
+                  containers_running: 0,
+                  containers_total: (t.containers ?? []).length,
+                  crash_loop_count: 0,
+                  container_updates_available: 0,
+                  zfs_pools_count: (t.zfs_pools ?? []).length,
+                  zfs_degraded_count: 0,
+                },
+              ]}
+              heightClass="h-[260px]"
+            />
+          </CardContent>
+        </Card>
       )}
 
       <Card className="min-w-0 overflow-hidden">
@@ -938,6 +1038,26 @@ export default function NodeDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      <DeviceEditModal
+        open={editOpen}
+        device={
+          node
+            ? {
+                node_id: node.node_id,
+                hostname: node.hostname,
+                client_group: node.client_group,
+                device_class: node.device_class,
+                last_location: location,
+              }
+            : null
+        }
+        groups={groups}
+        onClose={() => setEditOpen(false)}
+        onSaved={() => {
+          void reloadNodeAndGroups();
+        }}
+      />
     </main>
   );
 }

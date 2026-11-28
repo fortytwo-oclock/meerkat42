@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/device_agent.dart';
+import '../core/device_location_service.dart';
 import '../core/hub_client.dart';
 import '../core/managed_config.dart';
 import '../core/models.dart';
@@ -23,6 +24,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
     operatorToken: '',
   );
   final ManagedConfigService _mdmService = ManagedConfigService();
+  final DeviceLocationService _locationService = DeviceLocationService();
   late EmbeddedDeviceAgent _agent;
 
   String? _deviceClassFilter;
@@ -33,6 +35,8 @@ class _MeerkatShellState extends State<MeerkatShell> {
   bool _loading = false;
   bool _signingIn = false;
   bool _agentBusy = false;
+  bool _locating = false;
+  String? _locationStatus;
   String? _signedInLabel;
   String? _error;
 
@@ -79,16 +83,26 @@ class _MeerkatShellState extends State<MeerkatShell> {
         'client_group': _config.clientGroup,
         'node_id': _agent.nodeId,
         'signed_in_label': _signedInLabel,
+        'include_location': _agent.includeLocation,
       }));
     } catch (_) {
       // Ignore storage failures in test/sandboxed environments
     }
   }
 
+  EmbeddedDeviceAgent _createAgent(String nodeId, {bool includeLocation = false}) {
+    final agent = EmbeddedDeviceAgent(
+      nodeId: nodeId,
+      locationProvider: () => _locationService.fetchLocation(requestPermission: false),
+    );
+    agent.includeLocation = includeLocation;
+    return agent;
+  }
+
   @override
   void initState() {
     super.initState();
-    _agent = EmbeddedDeviceAgent(nodeId: _generateNodeId());
+    _agent = _createAgent(_generateNodeId());
     _initConfigs();
   }
 
@@ -116,10 +130,16 @@ class _MeerkatShellState extends State<MeerkatShell> {
         final savedEnroll = data['enrollment_token'] as String?;
         final savedGroup = data['client_group'] as String?;
         final savedLabel = data['signed_in_label'] as String?;
+        final savedIncludeLocation = data['include_location'] == true;
         if (mounted) {
           setState(() {
             if (savedNodeId != null && savedNodeId.isNotEmpty) {
-              _agent = EmbeddedDeviceAgent(nodeId: savedNodeId);
+              _agent = _createAgent(
+                savedNodeId,
+                includeLocation: savedIncludeLocation,
+              );
+            } else {
+              _agent.includeLocation = savedIncludeLocation;
             }
             _config = _config.copyWith(
               hubBaseUrl: (savedHub != null && savedHub.isNotEmpty)
@@ -598,8 +618,68 @@ class _MeerkatShellState extends State<MeerkatShell> {
     );
   }
 
+  Future<void> _toggleLocationTracking(bool enable) async {
+    setState(() {
+      _agent.includeLocation = enable;
+      if (!enable) {
+        _locationStatus = null;
+      }
+    });
+    await _persistLocalConfig();
+    if (!enable) return;
+    await _refreshGpsFix(requestPermission: true);
+  }
+
+  Future<void> _refreshGpsFix({required bool requestPermission}) async {
+    if (_locating) return;
+    setState(() {
+      _locating = true;
+      _locationStatus = 'Acquiring GPS fix…';
+    });
+    try {
+      final loc = await _locationService.fetchLocation(
+        requestPermission: requestPermission,
+      );
+      if (!mounted) return;
+      if (loc != null) {
+        setState(() {
+          _agent.lastLocation = loc;
+          final acc = loc.accuracyM != null ? ' (±${loc.accuracyM!.round()}m)' : '';
+          _locationStatus =
+              '${loc.lat.toStringAsFixed(5)}, ${loc.lon.toStringAsFixed(5)}$acc';
+        });
+        if (_agent.isRunning) {
+          await _agent.sendNow(
+            onStatusChanged: () {
+              if (mounted) setState(() {});
+            },
+          );
+        }
+      } else {
+        setState(() {
+          _locationStatus =
+              'Location unavailable — grant Location permission in Android Settings.';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not acquire GPS fix. Allow Location permission for OpenMeerkat in Settings.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _locating = false;
+        });
+      }
+    }
+  }
+
   Widget _buildThisDeviceView() {
     final hw = EmbeddedDeviceAgent.collectHardwareSummary();
+    final loc = _agent.lastLocation;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -613,13 +693,35 @@ class _MeerkatShellState extends State<MeerkatShell> {
         ),
         const SizedBox(height: 8),
         Card(
-          child: SwitchListTile(
-            title: const Text('Opt-in device location tracking'),
-            subtitle: const Text(
-              'Include device coordinates in check-ins when permitted by OS privacy settings.',
-            ),
-            value: _agent.includeLocation,
-            onChanged: (v) => setState(() => _agent.includeLocation = v),
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Opt-in device location tracking'),
+                subtitle: Text(
+                  _locationStatus ??
+                      (loc != null
+                          ? 'GPS: ${loc.lat.toStringAsFixed(5)}, ${loc.lon.toStringAsFixed(5)}'
+                          : 'Include device GPS coordinates in check-ins for the Fleet Geo Map.'),
+                ),
+                value: _agent.includeLocation,
+                onChanged: _locating ? null : _toggleLocationTracking,
+              ),
+              if (_agent.includeLocation)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Row(
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: _locating
+                            ? null
+                            : () => _refreshGpsFix(requestPermission: true),
+                        icon: const Icon(Icons.my_location, size: 18),
+                        label: Text(_locating ? 'Locating…' : 'Update GPS Now'),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ),
         const SizedBox(height: 8),
@@ -639,6 +741,11 @@ class _MeerkatShellState extends State<MeerkatShell> {
                 Text('Device class: ${EmbeddedDeviceAgent.detectDeviceClass()}'),
                 Text('CPU cores: ${hw['cpu_cores']}'),
                 Text('Hub stream: ${_config.agentStreamUrl}'),
+                if (loc != null)
+                  Text(
+                    'Last GPS fix: ${loc.lat.toStringAsFixed(5)}, ${loc.lon.toStringAsFixed(5)}'
+                    '${loc.accuracyM != null ? ' (±${loc.accuracyM!.round()}m)' : ''}',
+                  ),
                 if (_agent.lastSentAt != null)
                   Text('Last telemetry push: ${_agent.lastSentAt!.toLocal()}'),
               ],

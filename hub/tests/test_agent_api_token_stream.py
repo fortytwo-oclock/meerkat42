@@ -71,10 +71,14 @@ class MobileApiTokenStreamTest(unittest.TestCase):
                     )
                     import time
 
-                    time.sleep(0.15)
+                    match = []
+                    for _ in range(30):
+                        nodes = client.get("/api/v1/nodes", headers=owner_headers).json()["nodes"]
+                        match = [n for n in nodes if n["node_id"] == "android-test-phone"]
+                        if match:
+                            break
+                        time.sleep(0.05)
 
-                nodes = client.get("/api/v1/nodes", headers=owner_headers).json()["nodes"]
-                match = [n for n in nodes if n["node_id"] == "android-test-phone"]
                 self.assertEqual(len(match), 1)
                 self.assertEqual(match[0]["device_class"], "mobile")
                 self.assertEqual(match[0]["platform"], "android")

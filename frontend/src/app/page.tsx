@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { FleetMatrix } from "@/components/fleet-matrix";
 import { AlertsPanel } from "@/components/alerts-panel";
 import { LicenseModal } from "@/components/license-modal";
 import { AddDeviceModal } from "@/components/add-device-modal";
+import { DeviceEditModal, type EditableDevice } from "@/components/device-edit-modal";
 import {
   api,
   type AlertEvent,
@@ -34,6 +36,11 @@ export default function DashboardPage() {
   const [branding, setBranding] = useState<Branding | null>(null);
   const [showLicense, setShowLicense] = useState(false);
   const [showAddDevice, setShowAddDevice] = useState(false);
+  const [editingDevice, setEditingDevice] = useState<EditableDevice | null>(null);
+  const [addingRoom, setAddingRoom] = useState(false);
+  const [newRoomName, setNewRoomName] = useState("");
+  const [roomBusy, setRoomBusy] = useState(false);
+  const [fleetRefreshKey, setFleetRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const loadMeta = useCallback(async () => {
@@ -71,6 +78,21 @@ export default function DashboardPage() {
     return () => clearInterval(t);
   }, [loadAlerts]);
 
+  const handleCreateRoom = async () => {
+    if (!newRoomName.trim()) return;
+    setRoomBusy(true);
+    try {
+      await api.createGroup(newRoomName.trim());
+      setNewRoomName("");
+      setAddingRoom(false);
+      await loadMeta();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create room");
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
   const logo = branding?.logo_url ?? license?.white_label_logo ?? null;
   const productName = branding?.product_name ?? "Meerkat42";
 
@@ -107,6 +129,13 @@ export default function DashboardPage() {
             Add device
           </Button>
           <Link
+            href="/map"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input px-4 text-sm font-medium hover:bg-muted"
+          >
+            <MapPin className="h-4 w-4 text-emerald-400" />
+            Geo Map
+          </Link>
+          <Link
             href="/portal"
             className="inline-flex h-9 items-center rounded-md border border-input px-4 text-sm font-medium hover:bg-muted"
           >
@@ -126,7 +155,7 @@ export default function DashboardPage() {
 
       {error && (
         <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-          Authentication is required. Save your operator token in Settings.
+          {error}
         </p>
       )}
 
@@ -151,6 +180,35 @@ export default function DashboardPage() {
               {g.name} ({g.node_count})
             </button>
           ))}
+          {addingRoom ? (
+            <div className="flex items-center gap-1.5">
+              <Input
+                aria-label="New room name"
+                className="h-7 w-36 text-xs"
+                placeholder="Room name…"
+                value={newRoomName}
+                onChange={(e) => setNewRoomName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void handleCreateRoom();
+                  if (e.key === "Escape") setAddingRoom(false);
+                }}
+              />
+              <Button size="sm" className="h-7 px-2 text-xs" disabled={roomBusy} onClick={() => void handleCreateRoom()}>
+                Add
+              </Button>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setAddingRoom(false)}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingRoom(true)}
+              className="rounded-full border border-dashed px-2.5 py-1 text-xs text-muted-foreground hover:border-foreground hover:text-foreground"
+            >
+              + New room
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -169,7 +227,12 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <FleetMatrix group={active} deviceClass={deviceClass} />
+        <FleetMatrix
+          group={active}
+          deviceClass={deviceClass}
+          refreshKey={fleetRefreshKey}
+          onEditDevice={(n) => setEditingDevice(n)}
+        />
         <AlertsPanel alerts={alerts} onChange={loadAlerts} />
       </div>
 
@@ -180,10 +243,17 @@ export default function DashboardPage() {
         onApplied={loadMeta}
       />
 
-      <AddDeviceModal
-        open={showAddDevice}
-        onClose={() => setShowAddDevice(false)}
+      <AddDeviceModal open={showAddDevice} onClose={() => setShowAddDevice(false)} groups={groups} />
+
+      <DeviceEditModal
+        open={editingDevice !== null}
+        device={editingDevice}
         groups={groups}
+        onClose={() => setEditingDevice(null)}
+        onSaved={() => {
+          void loadMeta();
+          setFleetRefreshKey((k) => k + 1);
+        }}
       />
     </main>
   );
