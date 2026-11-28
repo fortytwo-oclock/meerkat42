@@ -405,3 +405,167 @@ async def get_location_history(
         "total": len(points),
         "current_location": node.last_location,
     }
+
+
+class MobileCheckinLocation(BaseModel):
+    lat: float
+    lon: float
+    accuracy_m: float | None = None
+    altitude_m: float | None = None
+    speed_mps: float | None = None
+    source: str = Field(default="mobile-bg", max_length=64)
+    updated_at: str | None = None
+
+
+class MobileCheckinRequest(BaseModel):
+    node_id: str = Field(..., min_length=1, max_length=120)
+    hostname: str | None = Field(default=None, max_length=120)
+    platform: str = Field(default="ios", max_length=16)
+    device_class: str = Field(default="mobile", max_length=32)
+    arch: str = Field(default="arm64", max_length=32)
+    client_group: str = Field(default="default", max_length=120)
+    agent_version: str = Field(default="2.0.0-mobile-bg", max_length=64)
+    battery_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+    charging: bool | None = None
+    background_source: str = Field(default="mobile-bg", max_length=64)
+    location: MobileCheckinLocation | None = None
+
+
+@router.post("/agent/checkin")
+async def mobile_agent_checkin(
+    req: MobileCheckinRequest,
+    request: Request,
+    token: str | None = Query(default=None),
+    authorization: str | None = Header(default=None),
+    x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Stateless HTTPS check-in endpoint for iOS (BGAppRefresh / CoreLocation)
+    and Android (JobScheduler) background monitoring while the screen is off.
+
+    Supports heartbeat + battery-only check-ins as well as opt-in GPS coordinates.
+    """
+    from hub.repositories import alerts as alerts_repo
+    from hub.repositories import licenses as license_repo
+
+    settings = get_settings()
+    default_tenant = await tenants_repo.get_default_tenant(session)
+    presented, _ = _extract_presented_token(
+        query_token=token,
+        authorization=authorization,
+        x_auth_token=x_auth_token,
+    )
+    if not presented:
+        raise HTTPException(status_code=401, detail="Missing agent token")
+
+    identity = await authenticate_agent(
+        session,
+        presented=presented,
+        default_tenant_id=default_tenant.id,
+        settings=settings,
+    )
+    if identity is None or identity.label == "anonymous-agent":
+        raise HTTPException(status_code=401, detail="Invalid or revoked agent token")
+
+    resolved_node_id = re.sub(r"[^a-zA-Z0-9._-]", "-", req.node_id.strip())[:120]
+    if not resolved_node_id:
+        raise HTTPException(status_code=400, detail="Invalid node_id")
+
+    if await nodes_repo.belongs_to_other_tenant(session, identity.tenant_id, resolved_node_id):
+        raise HTTPException(status_code=409, detail="node_id is already registered to another tenant")
+
+    existing = await nodes_repo.existing_ids_for_tenant(session, identity.tenant_id)
+    lic_rec = await license_repo.get_active(session, identity.tenant_id)
+    lm = LicenseManager()
+    lm.load_from_record(lic_rec.raw_token if lic_rec else None, {})
+    if not lm.can_register_node(len(existing), resolved_node_id, existing):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Limit of {lm.max_nodes} nodes reached for tier '{lm.claims.get('tier')}'.",
+        )
+
+    norm_platform = (req.platform or "ios").strip().lower()
+    if norm_platform not in {"ios", "android", "macos", "windows", "linux"}:
+        norm_platform = "ios"
+
+    target_group = (identity.group_slug or req.client_group or "default").strip()
+    remote_ip = request.client.host if request.client else "unknown"
+
+    try:
+        node = await nodes_repo.upsert_handshake(
+            session,
+            tenant_id=identity.tenant_id,
+            node_id=resolved_node_id,
+            hostname=(req.hostname or resolved_node_id).strip()[:120],
+            arch=(req.arch or "arm64").strip()[:32],
+            client_group=target_group,
+            agent_version=(req.agent_version or "2.0.0-mobile-bg").strip()[:64],
+            remote_ip=remote_ip,
+            device_class=req.device_class or DeviceClass.MOBILE.value,
+            platform=norm_platform,
+            hardware_info={"runtime": req.background_source or "mobile-bg"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    await alerts_repo.resolve_by_type(session, node.node_id, "NODE_OFFLINE")
+
+    telemetry = dict(node.last_telemetry) if isinstance(node.last_telemetry, dict) else {}
+    metrics = dict(telemetry.get("metrics")) if isinstance(telemetry.get("metrics"), dict) else {}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    telemetry["timestamp"] = now_iso
+    telemetry["background_source"] = req.background_source
+    if req.battery_pct is not None:
+        batt_pct = round(float(req.battery_pct), 1)
+        telemetry["battery"] = {
+            "pct": batt_pct,
+            "charging": bool(req.charging) if req.charging is not None else False,
+        }
+        metrics["battery.pct"] = batt_pct
+    telemetry["metrics"] = metrics
+    node.last_telemetry = telemetry
+
+    zone_name: str | None = None
+    if req.location is not None:
+        raw_loc = {
+            "lat": float(req.location.lat),
+            "lon": float(req.location.lon),
+            "accuracy_m": req.location.accuracy_m,
+            "altitude_m": req.location.altitude_m,
+            "speed_mps": req.location.speed_mps,
+            "source": req.location.source or req.background_source or "mobile-bg",
+            "updated_at": req.location.updated_at or now_iso,
+        }
+        loc = nodes_repo.sanitize_location(raw_loc)
+        if loc is not None:
+            node.last_location = loc
+            inside_places = await evaluate_geofences(session, identity.tenant_id, node)
+            if inside_places:
+                zone_name = inside_places[0]
+                loc = {**loc, "zone": zone_name}
+                node.last_location = loc
+            nodes_repo.append_location_breadcrumb(
+                node,
+                loc,
+                battery_pct=req.battery_pct,
+            )
+
+    await session.commit()
+
+    await bus.publish(
+        {
+            "type": "node.telemetry",
+            "node_id": node.node_id,
+            "tenant_id": identity.tenant_id,
+            "group_id": node.group_id,
+        }
+    )
+
+    return {
+        "ok": True,
+        "node_id": node.node_id,
+        "status": "online",
+        "zone": zone_name,
+        "checked_in_at": now_iso,
+    }
+

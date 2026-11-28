@@ -5,6 +5,7 @@ import 'dart:ui' show DisplayFeature, DisplayFeatureType;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/background_monitor_service.dart';
 import '../core/device_agent.dart';
 import '../core/device_location_service.dart';
 import '../core/hub_client.dart';
@@ -19,7 +20,7 @@ class MeerkatShell extends StatefulWidget {
   State<MeerkatShell> createState() => _MeerkatShellState();
 }
 
-class _MeerkatShellState extends State<MeerkatShell> {
+class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   String? _selectedNodeId;
   HubConnectionConfig _config = const HubConnectionConfig(
@@ -28,6 +29,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
   );
   final ManagedConfigService _mdmService = ManagedConfigService();
   final DeviceLocationService _locationService = DeviceLocationService();
+  final BackgroundMonitorService _bgMonitor = BackgroundMonitorService();
   final StoreBillingService _storeBilling = StoreBillingService();
   late EmbeddedDeviceAgent _agent;
 
@@ -44,6 +46,9 @@ class _MeerkatShellState extends State<MeerkatShell> {
   bool _storeBusy = false;
   bool _agentBusy = false;
   bool _locating = false;
+  bool _checkinBusy = false;
+  bool _monitoringDesired = false;
+  BackgroundMonitorStatus? _bgStatus;
   String? _locationStatus;
   String? _signedInLabel;
   String? _error;
@@ -82,21 +87,58 @@ class _MeerkatShellState extends State<MeerkatShell> {
   }
 
   Future<void> _persistLocalConfig() async {
+    final payload = jsonEncode({
+      'hub_base_url': _config.hubBaseUrl,
+      'operator_token': _config.operatorToken,
+      'enrollment_token': _config.enrollmentToken,
+      'client_group': _config.clientGroup,
+      'node_id': _agent.nodeId,
+      'signed_in_label': _signedInLabel,
+      'include_location': _agent.includeLocation,
+      'monitoring_enabled': _monitoringDesired,
+    });
+    if (_bgMonitor.isSupported) {
+      await _bgMonitor.saveConfigJson(payload);
+    }
     try {
       final file = _localConfigFile();
       if (file == null) return;
       await file.parent.create(recursive: true);
-      await file.writeAsString(jsonEncode({
-        'hub_base_url': _config.hubBaseUrl,
-        'operator_token': _config.operatorToken,
-        'enrollment_token': _config.enrollmentToken,
-        'client_group': _config.clientGroup,
-        'node_id': _agent.nodeId,
-        'signed_in_label': _signedInLabel,
-        'include_location': _agent.includeLocation,
-      }));
+      await file.writeAsString(payload);
     } catch (_) {
       // Ignore storage failures in test/sandboxed environments
+    }
+  }
+
+  Future<void> _refreshBackgroundStatus() async {
+    if (!_bgMonitor.isSupported) return;
+    final st = await _bgMonitor.getStatus();
+    if (mounted && st != null) {
+      setState(() {
+        _bgStatus = st;
+      });
+    }
+  }
+
+  Future<void> _syncNativeBackgroundMonitor({bool? enabledOverride}) async {
+    if (!_bgMonitor.isSupported) return;
+    final enabled = enabledOverride ?? _monitoringDesired;
+    final authToken = _config.enrollmentToken.isNotEmpty
+        ? _config.enrollmentToken
+        : _config.operatorToken;
+    final st = await _bgMonitor.configure(
+      enabled: enabled && authToken.isNotEmpty,
+      includeLocation: _agent.includeLocation,
+      hubBaseUrl: _config.restBaseUrl,
+      authToken: authToken,
+      nodeId: _agent.nodeId,
+      clientGroup: _config.clientGroup,
+      hostname: _agent.displayHostname,
+    );
+    if (mounted && st != null) {
+      setState(() {
+        _bgStatus = st;
+      });
     }
   }
 
@@ -104,6 +146,11 @@ class _MeerkatShellState extends State<MeerkatShell> {
     final agent = EmbeddedDeviceAgent(
       nodeId: nodeId,
       locationProvider: () => _locationService.fetchLocation(requestPermission: false),
+      batteryProvider: () async {
+        final st = await _bgMonitor.getStatus();
+        if (st?.batteryPct == null) return null;
+        return (pct: st!.batteryPct!, charging: st.charging);
+      },
     );
     agent.includeLocation = includeLocation;
     return agent;
@@ -112,8 +159,28 @@ class _MeerkatShellState extends State<MeerkatShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _agent = _createAgent(_generateNodeId());
     _initConfigs();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshBackgroundStatus();
+      if (_monitoringDesired && !_agent.isRunning && !_agentBusy) {
+        final token = _config.enrollmentToken.isNotEmpty
+            ? _config.enrollmentToken
+            : _config.operatorToken;
+        if (token.isNotEmpty) {
+          _toggleAgent(true);
+        }
+      }
+    } else if (state == AppLifecycleState.paused) {
+      if (_monitoringDesired) {
+        _syncNativeBackgroundMonitor(enabledOverride: true);
+      }
+    }
   }
 
   Future<void> _initConfigs() async {
@@ -128,12 +195,21 @@ class _MeerkatShellState extends State<MeerkatShell> {
       });
       await _refreshAll();
       await _initStoreBilling();
+      await _refreshBackgroundStatus();
       return;
     }
     try {
-      final file = _localConfigFile();
-      if (file != null && await file.exists()) {
-        final raw = await file.readAsString();
+      String? raw;
+      if (_bgMonitor.isSupported) {
+        raw = await _bgMonitor.loadConfigJson();
+      }
+      if (raw == null || raw.isEmpty) {
+        final file = _localConfigFile();
+        if (file != null && await file.exists()) {
+          raw = await file.readAsString();
+        }
+      }
+      if (raw != null && raw.isNotEmpty) {
         final data = decodeJsonObject(raw);
         final savedNodeId = data['node_id'] as String?;
         final savedHub = data['hub_base_url'] as String?;
@@ -142,6 +218,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
         final savedGroup = data['client_group'] as String?;
         final savedLabel = data['signed_in_label'] as String?;
         final savedIncludeLocation = data['include_location'] == true;
+        final savedMonitoring = data['monitoring_enabled'] == true;
         if (mounted) {
           setState(() {
             if (savedNodeId != null && savedNodeId.isNotEmpty) {
@@ -152,6 +229,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
             } else {
               _agent.includeLocation = savedIncludeLocation;
             }
+            _monitoringDesired = savedMonitoring;
             _config = _config.copyWith(
               hubBaseUrl: (savedHub != null && savedHub.isNotEmpty)
                   ? savedHub
@@ -171,16 +249,22 @@ class _MeerkatShellState extends State<MeerkatShell> {
           if (_config.operatorToken.isNotEmpty) {
             await _refreshAll();
           }
+          if (_monitoringDesired &&
+              (_config.enrollmentToken.isNotEmpty || _config.operatorToken.isNotEmpty)) {
+            await _toggleAgent(true);
+          }
         }
       }
     } catch (_) {
       // Ignore corrupt/unavailable local storage
     }
     await _initStoreBilling();
+    await _refreshBackgroundStatus();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _agent.stop();
     _storeBilling.dispose();
     _hubUrlCtrl.dispose();
@@ -559,7 +643,10 @@ class _MeerkatShellState extends State<MeerkatShell> {
   Future<void> _toggleAgent(bool enabled) async {
     if (_agentBusy) return;
     if (!enabled) {
+      _monitoringDesired = false;
       await _agent.stop();
+      await _syncNativeBackgroundMonitor(enabledOverride: false);
+      await _persistLocalConfig();
       if (mounted) setState(() {});
       return;
     }
@@ -619,6 +706,9 @@ class _MeerkatShellState extends State<MeerkatShell> {
           if (mounted) setState(() {});
         },
       );
+      _monitoringDesired = true;
+      await _persistLocalConfig();
+      await _syncNativeBackgroundMonitor(enabledOverride: true);
       // Give the Hub a brief moment to register the new node, then refresh Fleet
       Future<void>.delayed(const Duration(seconds: 1), () {
         if (mounted && _config.operatorToken.isNotEmpty) {
@@ -1142,8 +1232,10 @@ class _MeerkatShellState extends State<MeerkatShell> {
       }
     });
     await _persistLocalConfig();
+    await _syncNativeBackgroundMonitor();
     if (!enable) return;
     await _refreshGpsFix(requestPermission: true);
+    await _syncNativeBackgroundMonitor();
   }
 
   Future<void> _refreshGpsFix({required bool requestPermission}) async {
@@ -1172,25 +1264,285 @@ class _MeerkatShellState extends State<MeerkatShell> {
           );
         }
       } else {
+        final settingsLabel = Platform.isIOS ? 'iOS Settings' : 'Android Settings';
         setState(() {
           _locationStatus =
-              'Location unavailable — grant Location permission in Android Settings.';
+              'Location unavailable — grant Location permission in $settingsLabel.';
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
+          SnackBar(
             content: Text(
-              'Could not acquire GPS fix. Allow Location permission for OpenMeerkat in Settings.',
+              'Could not acquire GPS fix. Allow Location permission for OpenMeerkat in $settingsLabel.',
             ),
           ),
         );
       }
     } finally {
+      await _refreshBackgroundStatus();
       if (mounted) {
         setState(() {
           _locating = false;
         });
       }
     }
+  }
+
+  Future<void> _runManualBackgroundCheckin() async {
+    if (_checkinBusy) return;
+    setState(() => _checkinBusy = true);
+    try {
+      await _syncNativeBackgroundMonitor();
+      final res = await _bgMonitor.sendCheckinNow();
+      await _refreshBackgroundStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            res.ok
+                ? 'Background check-in sent (${res.message})'
+                : 'Background check-in failed: ${res.message}',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _checkinBusy = false);
+    }
+  }
+
+  Widget _buildPermissionRow({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required bool ready,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final badgeColor = ready ? const Color(0xFF10B981) : const Color(0xFFF59E0B);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            ready ? Icons.check_circle : icon,
+            color: badgeColor,
+            size: 22,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!ready && actionLabel != null && onAction != null) ...[
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              onPressed: onAction,
+              child: Text(actionLabel),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBackgroundReadinessCard() {
+    final st = _bgStatus;
+    final isIOS = Platform.isIOS;
+    final isAndroid = Platform.isAndroid;
+    if (!isIOS && !isAndroid) return const SizedBox.shrink();
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final ready = st?.backgroundReady ?? false;
+    final locPerm = st?.locationPermission ?? 'not_determined';
+    final bgRefreshOk = st?.backgroundRefresh == 'available';
+    final batteryOk = st?.batteryUnrestricted ?? false;
+    final notifOk = st?.notificationsGranted ?? false;
+
+    final statusColor = ready ? const Color(0xFF10B981) : const Color(0xFFF59E0B);
+    final statusBadge = ready ? 'Ready for Screen-Off' : 'Recommended Setup';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.shield_outlined, size: 20),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Keep Monitoring When Screen Turns Off',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    statusBadge,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              st?.engineSummary.isNotEmpty == true
+                  ? st!.engineSummary
+                  : (isIOS
+                      ? 'Uses iOS Background App Refresh and optional CoreLocation Always updates so your iPhone keeps checking in after the screen locks.'
+                      : 'Uses Android JobScheduler periodic check-ins with automatic reboot recovery so your phone stays visible on your Hub after the screen turns off.'),
+              style: TextStyle(
+                fontSize: 12.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const Divider(height: 20),
+            if (isIOS) ...[
+              _buildPermissionRow(
+                icon: Icons.sync_problem_outlined,
+                title: 'Background App Refresh',
+                subtitle: bgRefreshOk
+                    ? 'Enabled — iOS wakes OpenMeerkat periodically when locked.'
+                    : 'Turn on Background App Refresh in iOS Settings so screen-off check-ins can run.',
+                ready: bgRefreshOk,
+                actionLabel: 'Open Settings',
+                onAction: () => _bgMonitor.openAppSettings(),
+              ),
+              _buildPermissionRow(
+                icon: Icons.location_searching,
+                title: _agent.includeLocation
+                    ? 'Location Access (Always Allow)'
+                    : 'Location Access (Optional)',
+                subtitle: locPerm == 'always'
+                    ? 'Always Allow granted — live Geo Map & battery updates continue when the screen locks.'
+                    : (locPerm == 'when_in_use'
+                        ? 'Currently "While Using". Upgrade to "Always" so OpenMeerkat keeps updating after your screen turns off.'
+                        : 'Allow Location so OpenMeerkat can report opt-in GPS coordinates to your Fleet Geo Map.'),
+                ready: _agent.includeLocation ? locPerm == 'always' : locPerm != 'denied',
+                actionLabel: locPerm == 'when_in_use'
+                    ? 'Set to Always'
+                    : (locPerm == 'denied' || locPerm == 'restricted'
+                        ? 'Open Settings'
+                        : 'Allow'),
+                onAction: () async {
+                  final next = await _bgMonitor.requestLocationAlways();
+                  if (mounted && next != null) {
+                    setState(() => _bgStatus = next);
+                  } else {
+                    await _refreshBackgroundStatus();
+                  }
+                },
+              ),
+            ],
+            if (isAndroid) ...[
+              _buildPermissionRow(
+                icon: Icons.battery_alert_outlined,
+                title: 'Unrestricted Battery Usage',
+                subtitle: batteryOk
+                    ? 'Unrestricted — Android will not put OpenMeerkat to sleep in Doze mode.'
+                    : 'Optimized by Android. Tap Battery Settings → Battery → Unrestricted for reliable screen-off check-ins.',
+                ready: batteryOk,
+                actionLabel: 'Battery Settings',
+                onAction: () => _bgMonitor.openBatterySettings(),
+              ),
+              _buildPermissionRow(
+                icon: Icons.location_searching,
+                title: _agent.includeLocation
+                    ? 'Location Permission'
+                    : 'Location Permission (Optional)',
+                subtitle: locPerm == 'granted'
+                    ? 'Granted — opt-in GPS coordinates included in check-ins.'
+                    : 'Grant Location permission if you want this phone shown on the Fleet Geo Map.',
+                ready: _agent.includeLocation ? locPerm == 'granted' : true,
+                actionLabel: 'Allow',
+                onAction: () async {
+                  final next = await _bgMonitor.requestLocationPermission();
+                  if (mounted && next != null) {
+                    setState(() => _bgStatus = next);
+                  } else {
+                    await _refreshBackgroundStatus();
+                  }
+                },
+              ),
+            ],
+            _buildPermissionRow(
+              icon: Icons.notifications_none_outlined,
+              title: 'Alert Notifications',
+              subtitle: notifOk
+                  ? 'Allowed — receive fleet alerts & device status notifications.'
+                  : 'Allow notifications so fleet & geofence alerts can reach you.',
+              ready: notifOk,
+              actionLabel: 'Allow',
+              onAction: () async {
+                await _bgMonitor.requestNotifications();
+                await _refreshBackgroundStatus();
+              },
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: (_checkinBusy || !_monitoringDesired)
+                      ? null
+                      : _runManualBackgroundCheckin,
+                  icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                  label: Text(
+                    _checkinBusy ? 'Checking in…' : 'Test Background Check-In',
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _refreshBackgroundStatus,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Recheck'),
+                ),
+              ],
+            ),
+            if (st?.lastCheckinAt != null || st?.batteryPct != null) ...[
+              const SizedBox(height: 10),
+              if (st?.batteryPct != null)
+                Text(
+                  'Battery: ${st!.batteryPct!.round()}%${st.charging ? ' (Charging)' : ''}',
+                  style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                ),
+              if (st?.lastCheckinAt != null)
+                Text(
+                  'Last background check-in: ${st!.lastCheckinAt} · ${st.lastCheckinStatus ?? ''}',
+                  style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildThisDeviceView() {
@@ -1203,7 +1555,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
           child: SwitchListTile(
             title: const Text('Monitor this device'),
             subtitle: Text(_agent.statusMessage),
-            value: _agent.isRunning,
+            value: _agent.isRunning || _monitoringDesired,
             onChanged: _agentBusy ? null : _toggleAgent,
           ),
         ),
@@ -1240,6 +1592,10 @@ class _MeerkatShellState extends State<MeerkatShell> {
             ],
           ),
         ),
+        if (_bgMonitor.isSupported) ...[
+          const SizedBox(height: 8),
+          _buildBackgroundReadinessCard(),
+        ],
         const SizedBox(height: 8),
         Card(
           child: Padding(

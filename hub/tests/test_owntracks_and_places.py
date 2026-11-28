@@ -175,6 +175,89 @@ class OwnTracksAndPlacesTest(unittest.TestCase):
             asyncio.run(_cleanup())
             settings.admin_token, settings.background_workers_enabled = saved
 
+    def test_mobile_agent_checkin_heartbeat_and_location(self) -> None:
+        settings = get_settings()
+        saved = (settings.admin_token, settings.background_workers_enabled)
+        settings.admin_token = "root-owner-checkin-test"
+        settings.background_workers_enabled = False
+        headers = {"Authorization": "Bearer root-owner-checkin-test"}
+        created_node_id = "ios-bg-test-phone"
+        try:
+            with TestClient(app) as client:
+                # Unauthorized check-in is rejected
+                r_unauth = client.post(
+                    "/api/v1/agent/checkin",
+                    json={"node_id": created_node_id, "platform": "ios"},
+                )
+                self.assertEqual(r_unauth.status_code, 401)
+
+                # Mint an agent enrollment token
+                tok_res = client.post(
+                    "/api/v1/agent-tokens",
+                    headers=headers,
+                    json={"name": "mobile-bg-test", "group_slug": "default"},
+                )
+                self.assertIn(tok_res.status_code, (200, 201), tok_res.text)
+                enroll_token = tok_res.json()["token"]
+
+                # 1. Battery-only screen-off heartbeat (no GPS)
+                r_hb = client.post(
+                    "/api/v1/agent/checkin",
+                    headers={"Authorization": f"Bearer {enroll_token}"},
+                    json={
+                        "node_id": created_node_id,
+                        "hostname": "Test iPhone",
+                        "platform": "ios",
+                        "device_class": "mobile",
+                        "battery_pct": 84.0,
+                        "charging": False,
+                        "background_source": "ios-bg-refresh",
+                    },
+                )
+                self.assertEqual(r_hb.status_code, 200, r_hb.text)
+                self.assertTrue(r_hb.json()["ok"])
+
+                # 2. Screen-off GPS + battery check-in
+                r_loc = client.post(
+                    "/api/v1/agent/checkin",
+                    headers={"X-Auth-Token": enroll_token},
+                    json={
+                        "node_id": created_node_id,
+                        "hostname": "Test iPhone",
+                        "platform": "ios",
+                        "device_class": "mobile",
+                        "battery_pct": 83.0,
+                        "charging": True,
+                        "background_source": "ios-corelocation-bg",
+                        "location": {
+                            "lat": 37.7749,
+                            "lon": -122.4194,
+                            "accuracy_m": 12.0,
+                            "source": "ios-corelocation-bg",
+                        },
+                    },
+                )
+                self.assertEqual(r_loc.status_code, 200, r_loc.text)
+
+                nodes = client.get("/api/v1/nodes", headers=headers).json()["nodes"]
+                match = [n for n in nodes if n["node_id"] == created_node_id]
+                self.assertEqual(len(match), 1)
+                self.assertEqual(match[0]["status"], "ONLINE")
+                self.assertEqual(match[0]["battery_pct"], 83.0)
+                self.assertTrue(match[0]["battery_charging"])
+                self.assertAlmostEqual(match[0]["last_location"]["lat"], 37.7749, places=4)
+        finally:
+            async def _cleanup() -> None:
+                async with session_scope() as session:
+                    node = await session.get(Node, created_node_id)
+                    if node is not None:
+                        await nodes_repo.delete(session, node)
+                    await session.commit()
+
+            asyncio.run(_cleanup())
+            settings.admin_token, settings.background_workers_enabled = saved
+
 
 if __name__ == "__main__":
     unittest.main()
+

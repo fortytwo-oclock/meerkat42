@@ -14,11 +14,13 @@ class EmbeddedDeviceAgent {
     required this.nodeId,
     this.defaultInterval = const Duration(seconds: 15),
     this.locationProvider,
+    this.batteryProvider,
   });
 
   final String nodeId;
   final Duration defaultInterval;
   final Future<DeviceLocation?> Function()? locationProvider;
+  final Future<({double pct, bool charging})?> Function()? batteryProvider;
 
   WebSocket? _socket;
   Timer? _pushTimer;
@@ -26,6 +28,7 @@ class EmbeddedDeviceAgent {
   bool _running = false;
   bool includeLocation = false;
   DeviceLocation? lastLocation;
+  ({double pct, bool charging})? lastBattery;
   DateTime? lastSentAt;
   String? _lastServerError;
   String statusMessage = 'Stopped';
@@ -104,9 +107,15 @@ class EmbeddedDeviceAgent {
       'hardware': collectHardwareSummary(),
       if (includeLocation && lastLocation != null)
         'location': lastLocation!.toJson(),
+      if (lastBattery != null)
+        'battery': {
+          'pct': lastBattery!.pct,
+          'charging': lastBattery!.charging,
+        },
       'metrics': {
         'cpu.cores': Platform.numberOfProcessors.toDouble(),
         'agent.rss_mb': rssMb.toDouble(),
+        if (lastBattery != null) 'battery.pct': lastBattery!.pct,
       },
       'agent_version': '2.0.0-flutter-store',
     };
@@ -193,6 +202,14 @@ class EmbeddedDeviceAgent {
   Future<void> _sendTelemetry(void Function()? onStatusChanged) async {
     final ws = _socket;
     if (ws == null || !_running) return;
+    if (batteryProvider != null) {
+      try {
+        final batt = await batteryProvider!();
+        if (batt != null) {
+          lastBattery = batt;
+        }
+      } catch (_) {}
+    }
     if (includeLocation && locationProvider != null) {
       try {
         final fresh = await locationProvider!();

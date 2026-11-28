@@ -2,17 +2,23 @@ package com.openmeerkat.app
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.content.RestrictionsManager
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -20,10 +26,15 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val MANAGED_CONFIG_CHANNEL = "com.fortytwooclock.meerkat/managed_config"
         private const val LOCATION_CHANNEL = "com.fortytwooclock.meerkat/location"
+        private const val BG_MONITOR_CHANNEL = "com.fortytwooclock.meerkat/background_monitor"
         private const val LOCATION_PERMISSION_REQUEST_CODE = 4242
+        private const val BG_LOCATION_PERMISSION_REQUEST_CODE = 4243
+        private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 4244
     }
 
     private var pendingLocationResult: MethodChannel.Result? = null
+    private var pendingBgLocationResult: MethodChannel.Result? = null
+    private var pendingNotifResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -60,15 +71,215 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            BG_MONITOR_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            handleBackgroundMonitorCall(call, result)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (BackgroundMonitorStore.isEnabled(applicationContext)) {
+            BackgroundMonitorStore.scheduleJob(applicationContext)
+            BackgroundMonitorStore.sendCheckinAsync(applicationContext, "android-enter-background")
+        }
+    }
+
+    private fun handleBackgroundMonitorCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "getStatus" -> result.success(buildBackgroundStatusMap())
+
+            "configure" -> {
+                val editor = BackgroundMonitorStore.prefs(applicationContext).edit()
+                call.argument<Boolean>("enabled")?.let {
+                    editor.putBoolean(BackgroundMonitorStore.KEY_ENABLED, it)
+                }
+                call.argument<Boolean>("include_location")?.let {
+                    editor.putBoolean(BackgroundMonitorStore.KEY_INCLUDE_LOCATION, it)
+                }
+                call.argument<String>("hub_base_url")?.let {
+                    editor.putString(BackgroundMonitorStore.KEY_HUB_BASE_URL, it)
+                }
+                call.argument<String>("auth_token")?.let {
+                    editor.putString(BackgroundMonitorStore.KEY_AUTH_TOKEN, it)
+                }
+                call.argument<String>("node_id")?.let {
+                    editor.putString(BackgroundMonitorStore.KEY_NODE_ID, it)
+                }
+                call.argument<String>("client_group")?.let {
+                    editor.putString(BackgroundMonitorStore.KEY_CLIENT_GROUP, it)
+                }
+                call.argument<String>("hostname")?.let {
+                    editor.putString(BackgroundMonitorStore.KEY_HOSTNAME, it)
+                }
+                editor.apply()
+
+                if (BackgroundMonitorStore.isEnabled(applicationContext)) {
+                    BackgroundMonitorStore.scheduleJob(applicationContext)
+                } else {
+                    BackgroundMonitorStore.cancelJob(applicationContext)
+                }
+                result.success(buildBackgroundStatusMap())
+            }
+
+            "requestLocationPermission", "requestLocationAlways" -> {
+                if (hasLocationPermission()) {
+                    result.success(buildBackgroundStatusMap())
+                    return
+                }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                    result.success(buildBackgroundStatusMap())
+                    return
+                }
+                pendingBgLocationResult?.success(buildBackgroundStatusMap())
+                pendingBgLocationResult = result
+                requestPermissions(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ),
+                    BG_LOCATION_PERMISSION_REQUEST_CODE
+                )
+            }
+
+            "requestNotifications" -> {
+                if (hasNotificationPermission()) {
+                    result.success(true)
+                    return
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pendingNotifResult?.success(false)
+                    pendingNotifResult = result
+                    requestPermissions(
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        NOTIFICATION_PERMISSION_REQUEST_CODE
+                    )
+                } else {
+                    openAppDetailsSettings()
+                    result.success(hasNotificationPermission())
+                }
+            }
+
+            "openBatterySettings", "openAppSettings" -> {
+                openAppDetailsSettings()
+                result.success(true)
+            }
+
+            "sendCheckinNow" -> {
+                BackgroundMonitorStore.sendCheckinAsync(
+                    applicationContext,
+                    "android-manual-checkin"
+                ) { ok, msg ->
+                    Handler(Looper.getMainLooper()).post {
+                        result.success(hashMapOf("ok" to ok, "message" to msg))
+                    }
+                }
+            }
+
+            "saveConfig" -> {
+                val json = call.argument<String>("json")
+                if (json != null) {
+                    BackgroundMonitorStore.prefs(applicationContext)
+                        .edit()
+                        .putString(BackgroundMonitorStore.KEY_SAVED_APP_CONFIG, json)
+                        .apply()
+                    result.success(true)
+                } else {
+                    result.success(false)
+                }
+            }
+
+            "loadConfig" -> {
+                val saved = BackgroundMonitorStore.prefs(applicationContext)
+                    .getString(BackgroundMonitorStore.KEY_SAVED_APP_CONFIG, null)
+                result.success(saved)
+            }
+
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun openAppDetailsSettings() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (_: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun isBatteryUnrestricted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return try {
+            pm.isIgnoringBatteryOptimizations(packageName)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            nm.areNotificationsEnabled()
+        } else {
+            true
+        }
+    }
+
+    private fun buildBackgroundStatusMap(): HashMap<String, Any?> {
+        val prefs = BackgroundMonitorStore.prefs(applicationContext)
+        val enabled = prefs.getBoolean(BackgroundMonitorStore.KEY_ENABLED, false)
+        val includeLoc = prefs.getBoolean(BackgroundMonitorStore.KEY_INCLUDE_LOCATION, false)
+        val locGranted = hasLocationPermission()
+        val unrestricted = isBatteryUnrestricted()
+        val notifGranted = hasNotificationPermission()
+        val (battPct, charging) = BackgroundMonitorStore.readBatteryInfo(applicationContext)
+
+        val summary = when {
+            !enabled -> "Paused — enable Monitor this device to arm 15-min background check-ins."
+            unrestricted -> "Active: 15-min Android JobScheduler + auto-start on reboot (Unrestricted battery)"
+            else -> "Active: 15-min JobScheduler (set Battery to Unrestricted so Android doesn't delay check-ins)"
+        }
+
+        val map = HashMap<String, Any?>()
+        map["platform"] = "android"
+        map["monitoring_enabled"] = enabled
+        map["include_location"] = includeLoc
+        map["location_permission"] = if (locGranted) "granted" else "denied"
+        map["background_refresh"] = if (unrestricted) "available" else "optimized"
+        map["battery_unrestricted"] = unrestricted
+        map["notifications_granted"] = notifGranted
+        map["charging"] = charging
+        if (battPct != null) {
+            map["battery_pct"] = battPct
+        }
+        prefs.getString(BackgroundMonitorStore.KEY_LAST_CHECKIN_AT, null)?.let {
+            map["last_checkin_at"] = it
+        }
+        prefs.getString(BackgroundMonitorStore.KEY_LAST_CHECKIN_STATUS, null)?.let {
+            map["last_checkin_status"] = it
+        }
+        map["engine_summary"] = summary
+        return map
     }
 
     private fun hasLocationPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        return fine || coarse
+        return BackgroundMonitorStore.hasLocationPermission(applicationContext)
     }
 
     private fun handleLocationRequest(requestPermission: Boolean, result: MethodChannel.Result) {
@@ -97,15 +308,27 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == LOCATION_PERMISSION_REQUEST_CODE) {
-            val pending = pendingLocationResult
-            pendingLocationResult = null
-            if (pending != null) {
-                if (hasLocationPermission()) {
-                    resolveDeviceLocation(pending)
-                } else {
-                    pending.success(null)
+        when (requestCode) {
+            LOCATION_PERMISSION_REQUEST_CODE -> {
+                val pending = pendingLocationResult
+                pendingLocationResult = null
+                if (pending != null) {
+                    if (hasLocationPermission()) {
+                        resolveDeviceLocation(pending)
+                    } else {
+                        pending.success(null)
+                    }
                 }
+            }
+            BG_LOCATION_PERMISSION_REQUEST_CODE -> {
+                val pending = pendingBgLocationResult
+                pendingBgLocationResult = null
+                pending?.success(buildBackgroundStatusMap())
+            }
+            NOTIFICATION_PERMISSION_REQUEST_CODE -> {
+                val pending = pendingNotifResult
+                pendingNotifResult = null
+                pending?.success(hasNotificationPermission())
             }
         }
     }
@@ -118,7 +341,7 @@ class MainActivity : FlutterActivity() {
             return
         }
 
-        val bestLast = bestLastKnownLocation(lm)
+        val bestLast = BackgroundMonitorStore.bestLastKnownLocation(applicationContext)
         val nowMs = System.currentTimeMillis()
         if (bestLast != null && (nowMs - bestLast.time) < 90_000L) {
             result.success(locationToMap(bestLast))
@@ -169,33 +392,6 @@ class MainActivity : FlutterActivity() {
         } catch (_: Throwable) {
             false
         }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun bestLastKnownLocation(lm: LocationManager): Location? {
-        val providers = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-            LocationManager.PASSIVE_PROVIDER
-        )
-        var best: Location? = null
-        for (p in providers) {
-            val loc = try {
-                lm.getLastKnownLocation(p)
-            } catch (_: Throwable) {
-                null
-            } ?: continue
-            if (best == null) {
-                best = loc
-                continue
-            }
-            val newer = loc.time > best.time + 60_000L
-            val older = best.time > loc.time + 60_000L
-            if (newer || (!older && loc.accuracy < best.accuracy)) {
-                best = loc
-            }
-        }
-        return best
     }
 
     private fun locationToMap(loc: Location): HashMap<String, Any> {
