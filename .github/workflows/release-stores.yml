@@ -267,14 +267,25 @@ jobs:
             security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             echo "$APPLE_DIST_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
             security import "$RUNNER_TEMP/dist.p12" -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            security default-keychain -d user -s "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security find-identity -v -p codesigning "$KEYCHAIN_PATH"
             rm -f "$RUNNER_TEMP/dist.p12"
           fi
 
           if [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
-            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-            echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/openmeerkat.mobileprovision"
+            TMP_PROF="$RUNNER_TEMP/openmeerkat.mobileprovision"
+            echo "$IOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$TMP_PROF"
+            PROF_UUID=$(security cms -D -i "$TMP_PROF" | plutil -extract UUID raw -)
+            for DIR in \
+              "$HOME/Library/MobileDevice/Provisioning Profiles" \
+              "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+              mkdir -p "$DIR"
+              cp "$TMP_PROF" "$DIR/${PROF_UUID}.mobileprovision"
+            done
+            rm -f "$TMP_PROF"
+            echo "Installed iOS App Store provisioning profile UUID: $PROF_UUID"
           fi
       - name: Build iOS Archive (signed IPA when Apple credentials are configured)
         env:
@@ -288,11 +299,12 @@ jobs:
             BUNDLE_ID="${IOS_BUNDLE_ID:-com.openmeerkat.app}"
             KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
 
-            # Sync bundle ID and Development Team in Xcode project
-            BUNDLE_ID="$BUNDLE_ID" APPLE_TEAM_ID="$APPLE_TEAM_ID" python3 - <<'PY'
+            # Sync bundle ID, Development Team, and signing style in Xcode project
+            BUNDLE_ID="$BUNDLE_ID" APPLE_TEAM_ID="$APPLE_TEAM_ID" IOS_PROVISIONING_PROFILE_NAME="$IOS_PROVISIONING_PROFILE_NAME" python3 - <<'PY'
           import os, pathlib, re
           bundle_id = os.environ["BUNDLE_ID"]
           team_id = os.environ["APPLE_TEAM_ID"]
+          prof_name = os.environ.get("IOS_PROVISIONING_PROFILE_NAME", "").strip()
           p = pathlib.Path("ios/Runner.xcodeproj/project.pbxproj")
           txt = p.read_text()
           txt = re.sub(r"PRODUCT_BUNDLE_IDENTIFIER = [^;]+;", f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};", txt)
@@ -303,17 +315,15 @@ jobs:
                   f"PRODUCT_BUNDLE_IDENTIFIER = {bundle_id};",
                   f"DEVELOPMENT_TEAM = {team_id};\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = {bundle_id};",
               )
+          if prof_name:
+              txt = re.sub(r"CODE_SIGN_STYLE = [^;]+;", "CODE_SIGN_STYLE = Manual;", txt)
           p.write_text(txt)
           PY
 
-            SIGN_STYLE="automatic"
-            PROFILE_XML=""
-            if [ -n "$IOS_PROVISIONING_PROFILE_NAME" ]; then
-              SIGN_STYLE="manual"
-              PROFILE_XML="<key>provisioningProfiles</key><dict><key>${BUNDLE_ID}</key><string>${IOS_PROVISIONING_PROFILE_NAME}</string></dict>"
-            fi
+            flutter build ios --release --no-codesign
 
-            cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+            if [ -n "$IOS_PROVISIONING_PROFILE_NAME" ]; then
+              cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -321,37 +331,76 @@ jobs:
             <key>method</key>
             <string>app-store-connect</string>
             <key>signingStyle</key>
-            <string>${SIGN_STYLE}</string>
+            <string>manual</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
             <key>teamID</key>
             <string>${APPLE_TEAM_ID}</string>
             <key>uploadSymbols</key>
             <true/>
-            ${PROFILE_XML}
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${IOS_PROVISIONING_PROFILE_NAME}</string>
+            </dict>
           </dict>
           </plist>
           EOF
 
-            flutter build ios --release --no-codesign
-            xcodebuild -workspace ios/Runner.xcworkspace \
-              -scheme Runner \
-              -configuration Release \
-              -destination 'generic/platform=iOS' \
-              -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-              -authenticationKeyPath "$KEY_PATH" \
-              -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" \
-              -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-              -allowProvisioningUpdates \
-              DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-              archive
+              xcodebuild -workspace ios/Runner.xcworkspace \
+                -scheme Runner \
+                -configuration Release \
+                -destination 'generic/platform=iOS' \
+                -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+                CODE_SIGN_STYLE=Manual \
+                DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+                CODE_SIGN_IDENTITY="Apple Distribution" \
+                PROVISIONING_PROFILE_SPECIFIER="$IOS_PROVISIONING_PROFILE_NAME" \
+                archive
 
-            xcodebuild -exportArchive \
-              -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
-              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-              -exportPath dist/ios \
-              -authenticationKeyPath "$KEY_PATH" \
-              -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" \
-              -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
-              -allowProvisioningUpdates
+              xcodebuild -exportArchive \
+                -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+                -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+                -exportPath dist/ios
+            else
+              cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+              xcodebuild -workspace ios/Runner.xcworkspace \
+                -scheme Runner \
+                -configuration Release \
+                -destination 'generic/platform=iOS' \
+                -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+                -authenticationKeyPath "$KEY_PATH" \
+                -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" \
+                -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
+                -allowProvisioningUpdates \
+                DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+                archive
+
+              xcodebuild -exportArchive \
+                -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+                -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+                -exportPath dist/ios \
+                -authenticationKeyPath "$KEY_PATH" \
+                -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" \
+                -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" \
+                -allowProvisioningUpdates
+            fi
           else
             echo "Apple signing secrets not configured yet — building unsigned iOS verify build."
             flutter build ios --release --no-codesign
