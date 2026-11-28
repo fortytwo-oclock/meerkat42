@@ -20,6 +20,7 @@ TARGETS = {
     "darwin-amd64": {"GOOS": "darwin", "GOARCH": "amd64"},
     "darwin-arm64": {"GOOS": "darwin", "GOARCH": "arm64"},
     "windows-amd64": {"GOOS": "windows", "GOARCH": "amd64"},
+    "windows-386": {"GOOS": "windows", "GOARCH": "386"},
     "windows-arm64": {"GOOS": "windows", "GOARCH": "arm64"},
 }
 
