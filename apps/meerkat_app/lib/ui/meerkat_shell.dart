@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +23,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
     operatorToken: '',
   );
   final ManagedConfigService _mdmService = ManagedConfigService();
-  late final EmbeddedDeviceAgent _agent;
+  late EmbeddedDeviceAgent _agent;
 
   String? _deviceClassFilter;
   List<NodeSummary> _nodes = const [];
@@ -30,6 +32,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
   String _activeTier = 'community';
   bool _loading = false;
   bool _signingIn = false;
+  bool _agentBusy = false;
   String? _signedInLabel;
   String? _error;
 
@@ -41,17 +44,55 @@ class _MeerkatShellState extends State<MeerkatShell> {
   final _groupCtrl = TextEditingController(text: 'default');
   final _pairingUriCtrl = TextEditingController();
 
+  static String _generateNodeId() {
+    final platform = EmbeddedDeviceAgent.detectPlatform();
+    final rawHost = Platform.localHostname
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '-')
+        .toLowerCase();
+    if (rawHost.isNotEmpty && rawHost != 'localhost' && rawHost != 'android') {
+      return '$platform-$rawHost';
+    }
+    final rng = Random.secure();
+    final suffix = List.generate(
+      4,
+      (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+    return '$platform-$suffix';
+  }
+
+  File? _localConfigFile() {
+    if (Platform.isAndroid) {
+      return File('/data/user/0/com.fortytwooclock.meerkat_app/files/meerkat_config.json');
+    }
+    return null;
+  }
+
+  Future<void> _persistLocalConfig() async {
+    try {
+      final file = _localConfigFile();
+      if (file == null) return;
+      await file.parent.create(recursive: true);
+      await file.writeAsString(jsonEncode({
+        'hub_base_url': _config.hubBaseUrl,
+        'operator_token': _config.operatorToken,
+        'enrollment_token': _config.enrollmentToken,
+        'client_group': _config.clientGroup,
+        'node_id': _agent.nodeId,
+        'signed_in_label': _signedInLabel,
+      }));
+    } catch (_) {
+      // Ignore storage failures in test/sandboxed environments
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    final host = Platform.localHostname.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '-');
-    _agent = EmbeddedDeviceAgent(
-      nodeId: '${EmbeddedDeviceAgent.detectPlatform()}-$host',
-    );
-    _initManagedConfig();
+    _agent = EmbeddedDeviceAgent(nodeId: _generateNodeId());
+    _initConfigs();
   }
 
-  Future<void> _initManagedConfig() async {
+  Future<void> _initConfigs() async {
     final managed = await _mdmService.loadManagedConfig();
     if (managed != null && mounted) {
       setState(() {
@@ -62,6 +103,47 @@ class _MeerkatShellState extends State<MeerkatShell> {
         _groupCtrl.text = managed.clientGroup;
       });
       await _refreshAll();
+      return;
+    }
+    try {
+      final file = _localConfigFile();
+      if (file != null && await file.exists()) {
+        final raw = await file.readAsString();
+        final data = decodeJsonObject(raw);
+        final savedNodeId = data['node_id'] as String?;
+        final savedHub = data['hub_base_url'] as String?;
+        final savedOp = data['operator_token'] as String?;
+        final savedEnroll = data['enrollment_token'] as String?;
+        final savedGroup = data['client_group'] as String?;
+        final savedLabel = data['signed_in_label'] as String?;
+        if (mounted) {
+          setState(() {
+            if (savedNodeId != null && savedNodeId.isNotEmpty) {
+              _agent = EmbeddedDeviceAgent(nodeId: savedNodeId);
+            }
+            _config = _config.copyWith(
+              hubBaseUrl: (savedHub != null && savedHub.isNotEmpty)
+                  ? savedHub
+                  : _config.hubBaseUrl,
+              operatorToken: savedOp ?? _config.operatorToken,
+              enrollmentToken: savedEnroll ?? _config.enrollmentToken,
+              clientGroup: (savedGroup != null && savedGroup.isNotEmpty)
+                  ? savedGroup
+                  : _config.clientGroup,
+            );
+            _hubUrlCtrl.text = _config.hubBaseUrl;
+            _operatorTokenCtrl.text = _config.operatorToken;
+            _enrollTokenCtrl.text = _config.enrollmentToken;
+            _groupCtrl.text = _config.clientGroup;
+            _signedInLabel = savedLabel;
+          });
+          if (_config.operatorToken.isNotEmpty) {
+            await _refreshAll();
+          }
+        }
+      }
+    } catch (_) {
+      // Ignore corrupt/unavailable local storage
     }
   }
 
@@ -133,6 +215,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
         _operatorTokenCtrl.text = parsed.operatorToken;
       }
     });
+    _persistLocalConfig();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Loaded Hub ${parsed.restBaseUrl}')),
     );
@@ -148,6 +231,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
             _groupCtrl.text.trim().isEmpty ? 'default' : _groupCtrl.text.trim(),
       );
     });
+    _persistLocalConfig();
     _refreshAll();
   }
 
@@ -184,6 +268,8 @@ class _MeerkatShellState extends State<MeerkatShell> {
         _passwordCtrl.clear();
         _selectedIndex = 0;
       });
+      await _persistLocalConfig();
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Signed in to ${res.tenantName}')),
       );
@@ -203,23 +289,85 @@ class _MeerkatShellState extends State<MeerkatShell> {
   }
 
   Future<void> _toggleAgent(bool enabled) async {
+    if (_agentBusy) return;
     if (!enabled) {
       await _agent.stop();
       if (mounted) setState(() {});
       return;
     }
+
+    setState(() {
+      _agentBusy = true;
+    });
     try {
+      var activeConfig = _config;
+
+      // Cloud Email/Password login yields an operator API token, whereas
+      // /api/v1/agent/stream requires a dedicated AgentEnrollmentToken.
+      // Auto-mint one seamlessly for this device if needed!
+      if (activeConfig.enrollmentToken.isEmpty &&
+          activeConfig.operatorToken.isNotEmpty) {
+        setState(() {
+          _agent.statusMessage = 'Provisioning device enrollment token…';
+        });
+        final client = HubClient(config: activeConfig);
+        final minted = await client.createAgentEnrollmentToken(
+          name: 'Mobile Device (${_agent.nodeId})',
+          preferredGroupSlug: activeConfig.clientGroup,
+        );
+        activeConfig = activeConfig.copyWith(
+          enrollmentToken: minted.token,
+          clientGroup: minted.groupSlug,
+        );
+        if (mounted) {
+          setState(() {
+            _config = activeConfig;
+            _enrollTokenCtrl.text = minted.token;
+            _groupCtrl.text = minted.groupSlug;
+          });
+        }
+        await _persistLocalConfig();
+      }
+
+      if (activeConfig.enrollmentToken.isEmpty &&
+          activeConfig.operatorToken.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _agent.statusMessage =
+                'Sign in on the Connect tab (or paste an Agent Enrollment Token) first.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Sign in on the Connect tab before enabling device monitoring.'),
+            ),
+          );
+        }
+        return;
+      }
+
       await _agent.start(
-        _config,
+        activeConfig,
         onStatusChanged: () {
           if (mounted) setState(() {});
         },
       );
+      // Give the Hub a brief moment to register the new node, then refresh Fleet
+      Future<void>.delayed(const Duration(seconds: 1), () {
+        if (mounted && _config.operatorToken.isNotEmpty) {
+          _refreshAll();
+        }
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _agent.statusMessage = 'Connection failed: $e';
       });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _agentBusy = false;
+        });
+      }
     }
   }
 
@@ -460,7 +608,7 @@ class _MeerkatShellState extends State<MeerkatShell> {
             title: const Text('Monitor this device'),
             subtitle: Text(_agent.statusMessage),
             value: _agent.isRunning,
-            onChanged: _toggleAgent,
+            onChanged: _agentBusy ? null : _toggleAgent,
           ),
         ),
         const SizedBox(height: 8),

@@ -127,4 +127,41 @@ class HubClient {
       email: user['email'] as String? ?? email.trim(),
     );
   }
+
+  Future<List<String>> listGroupSlugs() async {
+    final json = await _request('GET', '/api/v1/groups');
+    final rawList = (json['groups'] as List<dynamic>? ?? const []);
+    return rawList
+        .whereType<Map<String, dynamic>>()
+        .map((g) => g['slug'] as String? ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  Future<({String token, String groupSlug})> createAgentEnrollmentToken({
+    required String name,
+    String preferredGroupSlug = 'default',
+  }) async {
+    var targetSlug = preferredGroupSlug.trim().isEmpty
+        ? 'default'
+        : preferredGroupSlug.trim();
+    try {
+      final slugs = await listGroupSlugs();
+      if (slugs.isNotEmpty && !slugs.contains(targetSlug)) {
+        targetSlug = slugs.first;
+      }
+    } catch (_) {
+      // Fall back to preferredGroupSlug if group listing is restricted
+    }
+    final json = await _request('POST', '/api/v1/agent-tokens', body: {
+      'name': name,
+      'group_slug': targetSlug,
+      'expires_in_days': 365,
+    });
+    final token = json['token'] as String? ?? '';
+    if (token.isEmpty) {
+      throw HubApiException(500, 'Hub did not return an enrollment token');
+    }
+    return (token: token, groupSlug: targetSlug);
+  }
 }

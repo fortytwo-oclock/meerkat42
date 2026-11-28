@@ -25,6 +25,7 @@ class EmbeddedDeviceAgent {
   bool includeLocation = false;
   DeviceLocation? lastLocation;
   DateTime? lastSentAt;
+  String? _lastServerError;
   String statusMessage = 'Stopped';
 
   bool get isRunning => _running;
@@ -52,6 +53,14 @@ class EmbeddedDeviceAgent {
     };
   }
 
+  String get displayHostname {
+    final host = Platform.localHostname.trim();
+    if (host.isEmpty || host.toLowerCase() == 'localhost') {
+      return nodeId;
+    }
+    return host;
+  }
+
   Map<String, dynamic> buildHandshake(HubConnectionConfig config) {
     return {
       'node_id': nodeId,
@@ -59,7 +68,7 @@ class EmbeddedDeviceAgent {
           ? config.enrollmentToken
           : config.operatorToken,
       'agent_version': '2.0.0-flutter-store',
-      'hostname': Platform.localHostname,
+      'hostname': displayHostname,
       'platform': detectPlatform(),
       'device_class': detectDeviceClass(),
       'arch': _guessArch(),
@@ -72,7 +81,7 @@ class EmbeddedDeviceAgent {
     final rssMb = (ProcessInfo.currentRss / (1024 * 1024)).round();
     return {
       'node_id': nodeId,
-      'hostname': Platform.localHostname,
+      'hostname': displayHostname,
       'os': '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
       'platform': detectPlatform(),
       'device_class': detectDeviceClass(),
@@ -106,10 +115,17 @@ class EmbeddedDeviceAgent {
     void Function()? onStatusChanged,
   }) async {
     await stop();
+    _lastServerError = null;
     final token = config.enrollmentToken.isNotEmpty
         ? config.enrollmentToken
         : config.operatorToken;
-    statusMessage = 'Connecting…';
+    if (token.isEmpty) {
+      statusMessage = 'Sign in on Connect tab or add an Agent Enrollment Token first';
+      onStatusChanged?.call();
+      throw StateError(statusMessage);
+    }
+
+    statusMessage = 'Connecting to ${config.restBaseUrl}…';
     onStatusChanged?.call();
 
     final ws = await WebSocket.connect(
@@ -118,7 +134,8 @@ class EmbeddedDeviceAgent {
         'X-Node-ID': nodeId,
         'X-Auth-Token': token,
       },
-    ).timeout(const Duration(seconds: 10));
+    ).timeout(const Duration(seconds: 12));
+    ws.pingInterval = const Duration(seconds: 20);
 
     _socket = ws;
     _running = true;
@@ -139,7 +156,14 @@ class EmbeddedDeviceAgent {
         _running = false;
         _pushTimer?.cancel();
         _revertTimer?.cancel();
-        statusMessage = 'Disconnected';
+        final code = ws.closeCode;
+        if (_lastServerError != null) {
+          statusMessage = 'Rejected: $_lastServerError';
+        } else if (code != null && code != 1000) {
+          statusMessage = 'Disconnected (code $code)';
+        } else {
+          statusMessage = 'Disconnected';
+        }
         onStatusChanged?.call();
       },
       onError: (Object err) {
@@ -169,6 +193,14 @@ class EmbeddedDeviceAgent {
   void _handleDownstream(String raw, void Function()? onStatusChanged) {
     try {
       final msg = decodeJsonObject(raw);
+      if (msg['error'] != null) {
+        final errCode = msg['error'].toString();
+        final errMsg = msg['message']?.toString() ?? errCode;
+        _lastServerError = '$errMsg ($errCode)';
+        statusMessage = 'Rejected: $_lastServerError';
+        onStatusChanged?.call();
+        return;
+      }
       final action = msg['action'] as String?;
       final cmdId = msg['command_id'] as String? ?? '';
       if (action == 'ping') {
