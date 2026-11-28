@@ -1,18 +1,30 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { api, setAdminToken, type PrincipalInfo } from "@/lib/api";
 
+const PUBLIC_PATHS = new Set(["/login", "/signup"]);
+
 export function AuthGate({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const isPublicRoute = PUBLIC_PATHS.has(pathname || "");
+
   const [status, setStatus] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
   const [principal, setPrincipal] = useState<PrincipalInfo | null>(null);
   const [productName, setProductName] = useState("OpenMeerkat");
   const [ssoUrl, setSsoUrl] = useState<string | null>(null);
   const [ssoProvider, setSsoProvider] = useState<string>("SSO");
+
+  const [mode, setMode] = useState<"account" | "token">("account");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,9 +58,29 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         }
       })
       .catch(() => {});
-  }, [checkAuth]);
+  }, [checkAuth, pathname]);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleAccountLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await api.loginAccount({ email: email.trim(), password });
+      setAdminToken(res.token);
+      setPrincipal(res.principal);
+      setPassword("");
+      setStatus("authenticated");
+      if (isPublicRoute) {
+        router.push("/portal");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid email or password.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleTokenLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = tokenInput.trim();
     if (!trimmed) {
@@ -75,7 +107,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     setAdminToken("");
     setPrincipal(null);
     setStatus("unauthenticated");
+    router.push("/login");
   };
+
+  // Dedicated /login and /signup routes handle their own full-page experience.
+  if (isPublicRoute) {
+    return <>{children}</>;
+  }
 
   if (status === "checking") {
     return (
@@ -95,34 +133,107 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               <Badge variant="outline">Sign In</Badge>
             </div>
             <p className="text-sm text-muted-foreground">
-              Enter your operator or API token to access this Hub.
+              Sign in with your account or operator API token to access your fleet.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
-            <form onSubmit={handleLogin} className="space-y-3">
-              <div className="space-y-1.5">
-                <label htmlFor="hub-login-token" className="text-xs font-medium text-muted-foreground">
-                  Access Token
-                </label>
-                <Input
-                  id="hub-login-token"
-                  type="password"
-                  autoComplete="current-password"
-                  placeholder="omk_admin_… or cpt_…"
-                  value={tokenInput}
-                  onChange={(e) => setTokenInput(e.target.value)}
-                  autoFocus
-                />
-              </div>
-              {error && (
-                <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  {error}
-                </p>
-              )}
-              <Button type="submit" className="w-full" disabled={submitting}>
-                {submitting ? "Signing in…" : "Sign In"}
-              </Button>
-            </form>
+            <div className="grid grid-cols-2 gap-1 rounded-md border bg-muted/40 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("account");
+                  setError(null);
+                }}
+                className={`rounded py-1.5 font-medium transition-colors ${
+                  mode === "account"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Email &amp; Password
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("token");
+                  setError(null);
+                }}
+                className={`rounded py-1.5 font-medium transition-colors ${
+                  mode === "token"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                API / Admin Token
+              </button>
+            </div>
+
+            {mode === "account" ? (
+              <form onSubmit={handleAccountLogin} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="gate-email" className="text-xs font-medium text-muted-foreground">
+                    Email
+                  </label>
+                  <Input
+                    id="gate-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="gate-password" className="text-xs font-medium text-muted-foreground">
+                    Password
+                  </label>
+                  <Input
+                    id="gate-password"
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                {error && (
+                  <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" className="w-full" disabled={submitting}>
+                  {submitting ? "Signing in…" : "Sign In"}
+                </Button>
+              </form>
+            ) : (
+              <form onSubmit={handleTokenLogin} className="space-y-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="hub-login-token" className="text-xs font-medium text-muted-foreground">
+                    Access Token
+                  </label>
+                  <Input
+                    id="hub-login-token"
+                    type="password"
+                    autoComplete="current-password"
+                    placeholder="omk_admin_… or cpt_…"
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                    autoFocus
+                  />
+                </div>
+                {error && (
+                  <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    {error}
+                  </p>
+                )}
+                <Button type="submit" className="w-full" disabled={submitting}>
+                  {submitting ? "Signing in…" : "Sign In with Token"}
+                </Button>
+              </form>
+            )}
 
             {ssoUrl && (
               <div className="border-t pt-4">
@@ -134,12 +245,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <p className="text-center text-xs text-muted-foreground">
-              Protected by Hub RBAC ·{" "}
-              <a href="https://openmeerkat.com" className="underline underline-offset-2">
-                openmeerkat.com
-              </a>
-            </p>
+            <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
+              <span>New to {productName}?</span>
+              <Link href="/signup" className="font-medium text-primary underline underline-offset-2">
+                Create a free workspace →
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -150,13 +261,37 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     <>
       {principal && principal.label !== "anonymous" && (
         <div className="border-b border-border/60 bg-muted/30 px-6 py-1.5 text-xs">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
-            <span className="text-muted-foreground">
-              Signed in as <strong className="text-foreground">{principal.label}</strong>{" "}
-              <Badge variant="outline" className="ml-1 text-[10px] uppercase">
-                {principal.role}
-              </Badge>
-            </span>
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <span className="text-muted-foreground">
+                <strong className="text-foreground">{principal.label}</strong>{" "}
+                <Badge variant="outline" className="ml-1 text-[10px] uppercase">
+                  {principal.role}
+                </Badge>
+              </span>
+              <nav className="flex items-center gap-2 text-muted-foreground">
+                <Link
+                  href="/portal"
+                  className={`hover:text-foreground ${pathname === "/portal" ? "font-medium text-foreground" : ""}`}
+                >
+                  Portal
+                </Link>
+                <span>·</span>
+                <Link
+                  href="/"
+                  className={`hover:text-foreground ${pathname === "/" ? "font-medium text-foreground" : ""}`}
+                >
+                  Fleet Dashboard
+                </Link>
+                <span>·</span>
+                <Link
+                  href="/settings"
+                  className={`hover:text-foreground ${pathname === "/settings" ? "font-medium text-foreground" : ""}`}
+                >
+                  Settings
+                </Link>
+              </nav>
+            </div>
             <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleLogout}>
               Sign out
             </Button>

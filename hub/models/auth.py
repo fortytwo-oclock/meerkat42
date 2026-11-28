@@ -79,3 +79,21 @@ class EmergencyAccessGrant(Base):
     expires_at: Mapped[datetime] = mapped_column(TZDateTime, index=True)
     last_used_at: Mapped[Optional[datetime]] = mapped_column(TZDateTime, default=None)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(TZDateTime, default=None)
+
+
+class UserAccount(Base):
+    """Email + password account bound to a single isolated Tenant."""
+
+    __tablename__ = "user_accounts"
+
+    id: Mapped[str] = uuid_pk()
+    tenant_id: Mapped[str] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), index=True
+    )
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    password_hash: Mapped[str] = mapped_column(String(256))
+    role: Mapped[Role] = mapped_column(String(16), default=Role.OWNER)
+    is_active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = created_at_col()
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(TZDateTime, default=None)

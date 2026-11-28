@@ -87,6 +87,36 @@ class SmtpLicenseMailer:
             client.send_message(message)
 
 
+async def send_transactional_email(
+    *,
+    to_email: str,
+    subject: str,
+    body: str,
+    settings: Settings | None = None,
+) -> bool:
+    """Best-effort transactional email sender using the configured SMTP relay."""
+    cfg = settings or get_settings()
+    if not cfg.billing_email_enabled or not cfg.billing_smtp_host:
+        return False
+    if not _valid_address(to_email) or not _valid_address(cfg.billing_email_from):
+        return False
+    message = EmailMessage()
+    message["From"] = cfg.billing_email_from
+    message["To"] = to_email
+    message["Subject"] = subject[:200]
+    message["Date"] = format_datetime(datetime.now(timezone.utc))
+    if cfg.billing_email_reply_to and _valid_address(cfg.billing_email_reply_to):
+        message["Reply-To"] = cfg.billing_email_reply_to
+    message.set_content(body)
+    mailer = SmtpLicenseMailer(cfg)
+    try:
+        await asyncio.to_thread(mailer._send_sync, message)
+        return True
+    except Exception as exc:
+        log.warning("transactional email failed: %s", _safe_error(exc))
+        return False
+
+
 def _safe_error(exc: Exception) -> str:
     # SMTP/network messages may echo credentials, addresses, or message bodies.
     return f"delivery failed ({type(exc).__name__})"

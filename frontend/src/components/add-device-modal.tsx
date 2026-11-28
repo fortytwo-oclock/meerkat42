@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Copy, Download, Laptop, Monitor, Server, Smartphone } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Check, Copy, Download, Laptop, Monitor, RefreshCw, Server, Smartphone } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,9 +47,11 @@ export function AddDeviceModal({
   const [tab, setTab] = useState<TabKey>("linux");
   const [linuxClass, setLinuxClass] = useState<"server" | "workstation">("server");
   const [groupSlug, setGroupSlug] = useState(groups[0]?.slug ?? "default");
+  const [expiresDays, setExpiresDays] = useState<number>(7);
   const [token, setToken] = useState("");
   const [minting, setMinting] = useState(false);
   const [mintErr, setMintErr] = useState<string | null>(null);
+  const [autoMintedFor, setAutoMintedFor] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const streamUrl =
@@ -59,25 +61,45 @@ export function AddDeviceModal({
   const effectiveToken = token.trim() || "<YOUR_ENROLLMENT_TOKEN>";
   const effectiveGroup = groupSlug || "default";
 
-  async function mintToken() {
-    setMinting(true);
-    setMintErr(null);
-    try {
-      const created = await api.createAgentToken({
-        name: `${tab}-device-${new Date().toISOString().slice(0, 10)}`,
-        group_slug: effectiveGroup,
-      });
-      setToken(created.token);
-    } catch (e: unknown) {
-      setMintErr(
-        e instanceof Error
-          ? e.message
-          : "Unable to mint enrollment token (owner token required in Settings).",
-      );
-    } finally {
-      setMinting(false);
+  const mintToken = useCallback(
+    async (targetGroup: string, days: number, platformTab: TabKey) => {
+      setMinting(true);
+      setMintErr(null);
+      try {
+        const suffix = Math.random().toString(36).slice(2, 6);
+        const created = await api.createAgentToken({
+          name: `${platformTab}-${new Date().toISOString().slice(0, 10)}-${suffix}`,
+          group_slug: targetGroup,
+          expires_in_days: days > 0 ? days : null,
+        });
+        setToken(created.token);
+        setAutoMintedFor(`${targetGroup}:${days}`);
+      } catch (e: unknown) {
+        setMintErr(
+          e instanceof Error
+            ? e.message
+            : "Unable to auto-mint enrollment token (owner role required).",
+        );
+      } finally {
+        setMinting(false);
+      }
+    },
+    [],
+  );
+
+  // Automatically mint a fresh randomized group-scoped enrollment token when opened.
+  useEffect(() => {
+    if (!open) {
+      setToken("");
+      setAutoMintedFor(null);
+      setMintErr(null);
+      return;
     }
-  }
+    const key = `${effectiveGroup}:${expiresDays}`;
+    if (autoMintedFor !== key && !minting) {
+      void mintToken(effectiveGroup, expiresDays, tab);
+    }
+  }, [open, effectiveGroup, expiresDays, autoMintedFor, minting, mintToken, tab]);
 
   function commandForTab(): string {
     if (tab === "linux") {
@@ -148,6 +170,7 @@ export function AddDeviceModal({
             <h2 className="text-base font-semibold">Add Device</h2>
             <p className="text-xs text-muted-foreground">
               Download the OpenMeerkat client and connect a server, computer, or mobile device.
+              A fresh randomized enrollment token is generated automatically for each device.
             </p>
           </div>
         </div>
@@ -216,7 +239,7 @@ export function AddDeviceModal({
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1">
             <label className="text-xs font-medium">Room / Client group</label>
             <select
@@ -237,16 +260,36 @@ export function AddDeviceModal({
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-medium">Enrollment token</label>
+            <label className="text-xs font-medium">Token lifetime</label>
+            <select
+              value={expiresDays}
+              onChange={(e) => setExpiresDays(Number(e.target.value))}
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value={7}>7 days (recommended)</option>
+              <option value={30}>30 days</option>
+              <option value={365}>1 year</option>
+              <option value={0}>No expiry</option>
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Randomized token</label>
             <div className="flex gap-1.5">
               <Input
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="cpa_... or bootstrap token"
-                className="h-9 text-xs"
+                placeholder={minting ? "Generating fresh token…" : "cpa_…"}
+                className="h-9 font-mono text-xs"
               />
-              <Button size="sm" variant="outline" onClick={mintToken} disabled={minting}>
-                {minting ? "…" : "Mint"}
+              <Button
+                size="sm"
+                variant="outline"
+                title="Mint a new randomized enrollment token"
+                onClick={() => void mintToken(effectiveGroup, expiresDays, tab)}
+                disabled={minting}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${minting ? "animate-spin" : ""}`} />
               </Button>
             </div>
             {mintErr && <p className="text-[11px] text-destructive">{mintErr}</p>}
@@ -255,7 +298,9 @@ export function AddDeviceModal({
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium">Setup command</span>
+            <span className="text-xs font-medium">
+              Setup command {token ? "· token pre-filled" : ""}
+            </span>
             <Button size="sm" variant="outline" onClick={copyCommand}>
               {copied ? <Check className="mr-1 h-3.5 w-3.5" /> : <Copy className="mr-1 h-3.5 w-3.5" />}
               {copied ? "Copied" : "Copy"}

@@ -572,6 +572,80 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+
+  registerAccount: (body: {
+    email: string;
+    password: string;
+    workspace_name?: string;
+    display_name?: string;
+  }) =>
+    j<{
+      token: string;
+      email: string;
+      display_name: string;
+      principal: PrincipalInfo;
+      tenant: { id: string; slug: string; name: string };
+    }>(`/api/v1/auth/register`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  loginAccount: (body: { email: string; password: string }) =>
+    j<{
+      token: string;
+      email: string;
+      display_name: string;
+      principal: PrincipalInfo;
+      tenant: { id: string; slug: string; name: string };
+    }>(`/api/v1/auth/login`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  portalSummary: () =>
+    j<{
+      principal: PrincipalInfo;
+      tenant: {
+        id: string;
+        slug: string;
+        name: string;
+        mode: "cloud" | "self_hosted";
+        vanity_subdomain_url: string | null;
+        mcp_endpoint: string;
+      };
+      license: {
+        active_tier: string;
+        customer_name: string;
+        max_nodes: number;
+        current_nodes_count: number;
+        is_unlimited: boolean;
+        expires_at: number | null;
+        enterprise_features: Record<string, boolean>;
+      };
+      fleet: {
+        total_nodes: number;
+        online_nodes: number;
+        groups_count: number;
+        active_agent_tokens: number;
+      };
+      billing: {
+        stripe_configured: boolean;
+        has_subscription: boolean;
+        subscription_status: string | null;
+        plans: {
+          product_id: string;
+          tier: string;
+          max_nodes: number;
+          features: string[];
+        }[];
+      };
+    }>(`/api/v1/auth/portal`),
+
+  createBillingCheckout: (product_id: string, customer_email?: string) =>
+    j<{ url: string }>(`/api/v1/billing/checkout`, {
+      method: "POST",
+      body: JSON.stringify({ product_id, customer_email }),
+    }),
 };
 
 export function wsUrl(path: string): string {

@@ -1,6 +1,12 @@
 """SQLAlchemy models for the Hub persistence layer."""
 from hub.models.alert import AlertEvent, AlertPendingCondition, AlertRule, NotificationChannel
-from hub.models.auth import AgentEnrollmentToken, ApiToken, EmergencyAccessGrant, Role
+from hub.models.auth import (
+    AgentEnrollmentToken,
+    ApiToken,
+    EmergencyAccessGrant,
+    Role,
+    UserAccount,
+)
 from hub.models.billing import BillingSubscription, IssuedLicense, StripeWebhookEvent
 from hub.models.enterprise import GeofenceZone, PushDevice
 from hub.models.license import LicenseRecord
@@ -24,6 +30,7 @@ __all__ = [
     "ApiToken",
     "AgentEnrollmentToken",
     "EmergencyAccessGrant",
+    "UserAccount",
     "Role",
     "BillingSubscription",
     "StripeWebhookEvent",
