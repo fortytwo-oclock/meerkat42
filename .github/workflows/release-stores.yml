@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      deploy_macos_store:
+        description: "Sign & upload macOS .pkg to App Store Connect (Mac App Store / TestFlight)"
+        required: false
+        default: false
+        type: boolean
       deploy_ms_store:
         description: "Package Windows .msix & upload to Microsoft Store / Flight"
         required: false
@@ -253,25 +258,35 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
           APPLE_DIST_CERT_BASE64: ${{ secrets.APPLE_DIST_CERT_BASE64 }}
           APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          APPLE_MAC_INSTALLER_CERT_BASE64: ${{ secrets.APPLE_MAC_INSTALLER_CERT_BASE64 }}
+          APPLE_MAC_INSTALLER_CERT_PASSWORD: ${{ secrets.APPLE_MAC_INSTALLER_CERT_PASSWORD }}
           IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          MACOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}
         run: |
           mkdir -p "$HOME/.appstoreconnect/private_keys"
           echo "$APP_STORE_CONNECT_PRIVATE_KEY_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
           chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
 
-          if [ -n "$APPLE_DIST_CERT_BASE64" ]; then
+          if [ -n "$APPLE_DIST_CERT_BASE64" ] || [ -n "$APPLE_MAC_INSTALLER_CERT_BASE64" ]; then
             KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
             KEYCHAIN_PASS="ci-temp-pass-$(date +%s)"
             security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
             security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
             security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-            echo "$APPLE_DIST_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
-            security import "$RUNNER_TEMP/dist.p12" -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            if [ -n "$APPLE_DIST_CERT_BASE64" ]; then
+              echo "$APPLE_DIST_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+              security import "$RUNNER_TEMP/dist.p12" -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+              rm -f "$RUNNER_TEMP/dist.p12"
+            fi
+            if [ -n "$APPLE_MAC_INSTALLER_CERT_BASE64" ]; then
+              echo "$APPLE_MAC_INSTALLER_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/mac_installer.p12"
+              security import "$RUNNER_TEMP/mac_installer.p12" -P "$APPLE_MAC_INSTALLER_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+              rm -f "$RUNNER_TEMP/mac_installer.p12"
+            fi
             security default-keychain -d user -s "$KEYCHAIN_PATH"
             security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-            security find-identity -v -p codesigning "$KEYCHAIN_PATH"
-            rm -f "$RUNNER_TEMP/dist.p12"
+            security find-identity -v "$KEYCHAIN_PATH"
           fi
 
           if [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
@@ -286,6 +301,20 @@ jobs:
             done
             rm -f "$TMP_PROF"
             echo "Installed iOS App Store provisioning profile UUID: $PROF_UUID"
+          fi
+
+          if [ -n "$MACOS_PROVISIONING_PROFILE_BASE64" ]; then
+            TMP_MAC_PROF="$RUNNER_TEMP/openmeerkat.provisionprofile"
+            echo "$MACOS_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$TMP_MAC_PROF"
+            MAC_PROF_UUID=$(security cms -D -i "$TMP_MAC_PROF" | plutil -extract UUID raw -)
+            for DIR in \
+              "$HOME/Library/MobileDevice/Provisioning Profiles" \
+              "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+              mkdir -p "$DIR"
+              cp "$TMP_MAC_PROF" "$DIR/${MAC_PROF_UUID}.provisionprofile"
+            done
+            rm -f "$TMP_MAC_PROF"
+            echo "Installed macOS App Store provisioning profile UUID: $MAC_PROF_UUID"
           fi
       - name: Build iOS Archive (signed IPA when Apple credentials are configured)
         env:
@@ -442,11 +471,133 @@ jobs:
             --file "$IPA" \
             --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
             --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+      - name: Build macOS Archive & Signed PKG (Mac App Store)
+        if: env.APPLE_TEAM_ID != '' && env.MACOS_PROVISIONING_PROFILE_NAME != ''
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
+          MACOS_PROVISIONING_PROFILE_NAME: ${{ secrets.MACOS_PROVISIONING_PROFILE_NAME }}
+        run: |
+          BUNDLE_ID="${IOS_BUNDLE_ID:-com.openmeerkat.app}"
+
+          # Scope Manual Apple Distribution signing strictly to the macOS Runner Release target
+          BUNDLE_ID="$BUNDLE_ID" APPLE_TEAM_ID="$APPLE_TEAM_ID" MACOS_PROVISIONING_PROFILE_NAME="$MACOS_PROVISIONING_PROFILE_NAME" python3 - <<'PY'
+          import os, pathlib, re
+          team_id = os.environ["APPLE_TEAM_ID"]
+          prof_name = os.environ["MACOS_PROVISIONING_PROFILE_NAME"].strip()
+          p = pathlib.Path("macos/Runner.xcodeproj/project.pbxproj")
+          txt = p.read_text()
+
+          # Mark macOS Runner target attributes as Manual provisioning
+          ta_old = "33CC10EC2044A3C60003C045 = {\n\t\t\t\t\t\tCreatedOnToolsVersion = 9.2;\n\t\t\t\t\t\tLastSwiftMigration = 1100;\n\t\t\t\t\t\tProvisioningStyle = Automatic;"
+          ta_new = f"33CC10EC2044A3C60003C045 = {{\n\t\t\t\t\t\tCreatedOnToolsVersion = 9.2;\n\t\t\t\t\t\tDevelopmentTeam = {team_id};\n\t\t\t\t\t\tLastSwiftMigration = 1100;\n\t\t\t\t\t\tProvisioningStyle = Manual;"
+          assert ta_old in txt, "macOS Runner TargetAttributes anchor not found"
+          txt = txt.replace(ta_old, ta_new, 1)
+
+          # Scope manual App Store Distribution signing ONLY to Runner's Release config (33CC10FD2044A3C60003C045)
+          rel_old = (
+              "33CC10FD2044A3C60003C045 /* Release */ = {\n"
+              "\t\t\tisa = XCBuildConfiguration;\n"
+              "\t\t\tbaseConfigurationReference = 33E5194F232828860026EE4D /* AppInfo.xcconfig */;\n"
+              "\t\t\tbuildSettings = {\n"
+              "\t\t\t\tASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n"
+              "\t\t\t\tCLANG_ENABLE_MODULES = YES;\n"
+              "\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Release.entitlements;\n"
+              "\t\t\t\tCODE_SIGN_STYLE = Automatic;\n"
+              "\t\t\t\tCOMBINE_HIDPI_IMAGES = YES;\n"
+              "\t\t\t\tINFOPLIST_FILE = Runner/Info.plist;\n"
+              "\t\t\t\tLD_RUNPATH_SEARCH_PATHS = (\n"
+              '\t\t\t\t\t"$(inherited)",\n'
+              '\t\t\t\t\t"@executable_path/../Frameworks",\n'
+              "\t\t\t\t);\n"
+              '\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "";'
+          )
+          rel_new = (
+              "33CC10FD2044A3C60003C045 /* Release */ = {\n"
+              "\t\t\tisa = XCBuildConfiguration;\n"
+              "\t\t\tbaseConfigurationReference = 33E5194F232828860026EE4D /* AppInfo.xcconfig */;\n"
+              "\t\t\tbuildSettings = {\n"
+              "\t\t\t\tASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n"
+              "\t\t\t\tCLANG_ENABLE_MODULES = YES;\n"
+              "\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Release.entitlements;\n"
+              '\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n'
+              "\t\t\t\tCODE_SIGN_STYLE = Manual;\n"
+              "\t\t\t\tCOMBINE_HIDPI_IMAGES = YES;\n"
+              f"\t\t\t\tDEVELOPMENT_TEAM = {team_id};\n"
+              "\t\t\t\tINFOPLIST_FILE = Runner/Info.plist;\n"
+              "\t\t\t\tLD_RUNPATH_SEARCH_PATHS = (\n"
+              '\t\t\t\t\t"$(inherited)",\n'
+              '\t\t\t\t\t"@executable_path/../Frameworks",\n'
+              "\t\t\t\t);\n"
+              f'\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{prof_name}";'
+          )
+          assert rel_old in txt, "macOS Runner Release config anchor not found"
+          txt = txt.replace(rel_old, rel_new, 1)
+          p.write_text(txt)
+          PY
+
+          cat > "$RUNNER_TEMP/ExportOptionsMac.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>installerSigningCertificate</key>
+            <string>Mac Installer Distribution</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${MACOS_PROVISIONING_PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -workspace macos/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -archivePath "$RUNNER_TEMP/RunnerMac.xcarchive" \
+            archive
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/RunnerMac.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptionsMac.plist" \
+            -exportPath dist/macos
+      - name: Upload signed macOS PKG to App Store Connect
+        if: inputs.deploy_macos_store == true || startsWith(github.ref, 'refs/tags/v')
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          PKG=$(ls dist/macos/*.pkg 2>/dev/null | head -n 1 || true)
+          if [ -z "$PKG" ]; then
+            echo "No signed macOS .pkg found — check MACOS_PROVISIONING_PROFILE_NAME & APPLE_MAC_INSTALLER_CERT_BASE64."
+            exit 1
+          fi
+          xcrun altool --upload-app \
+            --type macos \
+            --file "$PKG" \
+            --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
       - uses: actions/upload-artifact@v4
         if: hashFiles('apps/meerkat_app/dist/ios/*.ipa') != ''
         with:
           name: openmeerkat-ios-ipa
           path: apps/meerkat_app/dist/ios/*.ipa
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('apps/meerkat_app/dist/macos/*.pkg') != ''
+        with:
+          name: openmeerkat-macos-pkg
+          path: apps/meerkat_app/dist/macos/*.pkg
       - uses: actions/upload-artifact@v4
         with:
           name: meerkat42-macos-app
