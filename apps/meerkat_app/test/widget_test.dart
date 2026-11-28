@@ -38,7 +38,7 @@ void main() {
     await tester.pumpWidget(const MeerkatApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Meerkat42'), findsOneWidget);
+    expect(find.text('OpenMeerkat'), findsOneWidget);
     expect(find.text('Fleet'), findsOneWidget);
     expect(find.text('Alerts'), findsOneWidget);
     expect(find.text('This Device'), findsOneWidget);

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' show DisplayFeature, DisplayFeatureType;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -20,6 +21,7 @@ class MeerkatShell extends StatefulWidget {
 
 class _MeerkatShellState extends State<MeerkatShell> {
   int _selectedIndex = 0;
+  String? _selectedNodeId;
   HubConnectionConfig _config = const HubConnectionConfig(
     hubBaseUrl: 'https://app.openmeerkat.com',
     operatorToken: '',
@@ -637,9 +639,33 @@ class _MeerkatShellState extends State<MeerkatShell> {
     }
   }
 
+  Rect? _findVerticalHinge(BuildContext context) {
+    final features = MediaQuery.displayFeaturesOf(context);
+    for (final DisplayFeature f in features) {
+      if ((f.type == DisplayFeatureType.hinge || f.type == DisplayFeatureType.fold) &&
+          f.bounds.height > f.bounds.width &&
+          f.bounds.left > 0) {
+        return f.bounds;
+      }
+    }
+    return null;
+  }
+
+  Widget _constrainReadable(Widget child, {double maxWidth = 760}) {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: child,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.sizeOf(context).width >= 760;
+    final width = MediaQuery.sizeOf(context).width;
+    final useRail = width >= 600;
+    final extendRail = width >= 1120;
     const destinations = [
       NavigationDestination(
         icon: Icon(Icons.dns_outlined),
@@ -666,18 +692,26 @@ class _MeerkatShellState extends State<MeerkatShell> {
     final pages = [
       _buildFleetView(),
       _buildAlertsView(),
-      _buildThisDeviceView(),
-      _buildConnectView(),
+      _constrainReadable(_buildThisDeviceView()),
+      _constrainReadable(_buildConnectView(), maxWidth: 820),
     ];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Meerkat42'),
+        title: const Text('OpenMeerkat'),
         actions: [
           if (_config.lockedByMdm)
             const Padding(
               padding: EdgeInsets.only(right: 8),
               child: Chip(label: Text('Enterprise MDM')),
+            ),
+          if (_activeTier != 'community')
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Chip(
+                label: Text(_activeTier.toUpperCase()),
+                visualDensity: VisualDensity.compact,
+              ),
             ),
           IconButton(
             tooltip: 'Refresh',
@@ -692,35 +726,230 @@ class _MeerkatShellState extends State<MeerkatShell> {
           ),
         ],
       ),
-      body: isWide
-          ? Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _selectedIndex,
-                  onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-                  labelType: NavigationRailLabelType.all,
-                  destinations: destinations
-                      .map(
-                        (d) => NavigationRailDestination(
-                          icon: d.icon,
-                          selectedIcon: d.selectedIcon,
-                          label: Text(d.label),
-                        ),
-                      )
-                      .toList(),
-                ),
-                const VerticalDivider(width: 1),
-                Expanded(child: pages[_selectedIndex]),
-              ],
-            )
-          : pages[_selectedIndex],
-      bottomNavigationBar: isWide
+      body: SafeArea(
+        child: useRail
+            ? Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: _selectedIndex,
+                    extended: extendRail,
+                    onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+                    labelType: extendRail
+                        ? NavigationRailLabelType.none
+                        : NavigationRailLabelType.all,
+                    destinations: destinations
+                        .map(
+                          (d) => NavigationRailDestination(
+                            icon: d.icon,
+                            selectedIcon: d.selectedIcon,
+                            label: Text(d.label),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: pages[_selectedIndex]),
+                ],
+              )
+            : pages[_selectedIndex],
+      ),
+      bottomNavigationBar: useRail
           ? null
           : NavigationBar(
               selectedIndex: _selectedIndex,
               onDestinationSelected: (i) => setState(() => _selectedIndex = i),
               destinations: destinations,
             ),
+    );
+  }
+
+  NodeSummary? _resolveSelectedNode() {
+    if (_nodes.isEmpty) return null;
+    if (_selectedNodeId != null) {
+      for (final n in _nodes) {
+        if (n.nodeId == _selectedNodeId) return n;
+      }
+    }
+    return _nodes.first;
+  }
+
+  Widget _buildNodeDetailContent(NodeSummary n) {
+    final loc = n.lastLocation;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            Icon(_iconForDeviceClass(n.deviceClass), size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    n.hostname,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    '${n.clientGroup} · ${n.platform ?? n.deviceClass} · ${n.arch ?? 'unknown'}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            Chip(
+              label: Text(n.status),
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _metricPill('CPU', '${n.cpuUsagePct.toStringAsFixed(0)}%'),
+            _metricPill('RAM', '${n.ramUsagePct.toStringAsFixed(0)}%'),
+            _metricPill('Load', n.load1.toStringAsFixed(2)),
+            if (n.batteryPct != null)
+              _metricPill('Battery', '${n.batteryPct!.toStringAsFixed(0)}%'),
+            if (n.containersTotal > 0)
+              _metricPill('Containers', '${n.containersRunning}/${n.containersTotal}'),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.location_on_outlined),
+            title: Text(
+              loc?.zone != null && loc!.zone!.isNotEmpty
+                  ? 'Place: ${loc.zone}'
+                  : (loc != null ? 'Last GPS Position' : 'No GPS coordinates yet'),
+            ),
+            subtitle: Text(
+              loc != null
+                  ? '${loc.lat.toStringAsFixed(5)}, ${loc.lon.toStringAsFixed(5)}'
+                      '${loc.accuracyM != null ? ' (±${loc.accuracyM!.round()}m)' : ''}'
+                      '${loc.source != null ? ' · ${loc.source}' : ''}'
+                  : 'Enable opt-in location tracking or pin this device on the Geo Map.',
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Device Metadata', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Text('Node ID: ${n.nodeId}'),
+                Text('Circle / Group: ${n.clientGroup}'),
+                Text('Class: ${n.deviceClass}'),
+                if (n.lastSeen != null) Text('Last seen: ${n.lastSeen}'),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _metricPill(String label, String value) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Theme.of(context).dividerColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: Theme.of(context).textTheme.labelSmall),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+        ],
+      ),
+    );
+  }
+
+  void _showMobileNodeSheet(NodeSummary n) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.sizeOf(ctx).height * 0.62,
+        child: _buildNodeDetailContent(n),
+      ),
+    );
+  }
+
+  Widget _buildNodeCard(NodeSummary n, {required bool selected, required bool splitPane}) {
+    final loc = n.lastLocation;
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: selected && splitPane
+            ? BorderSide(color: Theme.of(context).colorScheme.primary, width: 1.5)
+            : BorderSide.none,
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          setState(() => _selectedNodeId = n.nodeId);
+          if (!splitPane) {
+            _showMobileNodeSheet(n);
+          }
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(_iconForDeviceClass(n.deviceClass)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      n.hostname,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${n.clientGroup} · ${n.platform ?? n.deviceClass} · '
+                      'CPU ${n.cpuUsagePct.toStringAsFixed(0)}% · '
+                      'RAM ${n.ramUsagePct.toStringAsFixed(0)}%'
+                      '${n.batteryPct != null ? ' · Batt ${n.batteryPct!.toStringAsFixed(0)}%' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (loc?.zone != null && loc!.zone!.isNotEmpty)
+                      Text(
+                        'At ${loc.zone}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Chip(
+                label: Text(n.status),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -797,32 +1026,71 @@ class _MeerkatShellState extends State<MeerkatShell> {
                     ),
                   ),
                 )
-              : RefreshIndicator(
-                  onRefresh: _refreshAll,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _nodes.length,
-                    itemBuilder: (context, idx) {
-                      final n = _nodes[idx];
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        child: ListTile(
-                          leading: Icon(_iconForDeviceClass(n.deviceClass)),
-                          title: Text(n.hostname),
-                          subtitle: Text(
-                            '${n.clientGroup} · ${n.platform ?? n.deviceClass} · '
-                            'CPU ${n.cpuUsagePct.toStringAsFixed(0)}% · '
-                            'RAM ${n.ramUsagePct.toStringAsFixed(0)}%'
-                            '${n.batteryPct != null ? ' · Batt ${n.batteryPct!.toStringAsFixed(0)}%' : ''}',
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final screenWidth = MediaQuery.sizeOf(context).width;
+                    final hinge = _findVerticalHinge(context);
+                    final showSplitPane =
+                        hinge != null || constraints.maxWidth >= 820 || screenWidth >= 900;
+                    final selectedNode = _resolveSelectedNode();
+
+                    Widget buildAdaptiveGrid({required bool split}) {
+                      return RefreshIndicator(
+                        onRefresh: _refreshAll,
+                        child: GridView.builder(
+                          padding: const EdgeInsets.all(16),
+                          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: split ? 440 : 460,
+                            mainAxisExtent: 96,
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
                           ),
-                          trailing: Chip(
-                            label: Text(n.status),
-                            visualDensity: VisualDensity.compact,
-                          ),
+                          itemCount: _nodes.length,
+                          itemBuilder: (context, idx) {
+                            final n = _nodes[idx];
+                            return _buildNodeCard(
+                              n,
+                              selected: selectedNode?.nodeId == n.nodeId,
+                              splitPane: split,
+                            );
+                          },
                         ),
                       );
-                    },
-                  ),
+                    }
+
+                    if (!showSplitPane || selectedNode == null) {
+                      return buildAdaptiveGrid(split: false);
+                    }
+
+                    // Hinge-aware two-pane split for foldables (Galaxy Z Fold / Pixel Fold)
+                    if (hinge != null && hinge.left > 240) {
+                      final railOffset = screenWidth - constraints.maxWidth;
+                      final leftPaneWidth =
+                          (hinge.left - railOffset).clamp(240.0, constraints.maxWidth - 280.0);
+                      return Row(
+                        children: [
+                          SizedBox(
+                            width: leftPaneWidth,
+                            child: buildAdaptiveGrid(split: true),
+                          ),
+                          SizedBox(width: hinge.width.clamp(8.0, 48.0)),
+                          Expanded(child: _buildNodeDetailContent(selectedNode)),
+                        ],
+                      );
+                    }
+
+                    // Standard tablet / iPad / desktop master-detail split
+                    return Row(
+                      children: [
+                        Expanded(flex: 3, child: buildAdaptiveGrid(split: true)),
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                          flex: 2,
+                          child: _buildNodeDetailContent(selectedNode),
+                        ),
+                      ],
+                    );
+                  },
                 ),
         ),
       ],
@@ -835,32 +1103,34 @@ class _MeerkatShellState extends State<MeerkatShell> {
         child: Text('No active alerts. Your fleet looks healthy.'),
       );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: _alerts.length,
-      itemBuilder: (context, idx) {
-        final a = _alerts[idx];
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            leading: Icon(
-              Icons.warning_rounded,
-              color: a.severity == 'CRITICAL' ? Colors.red : Colors.amber,
+    return _constrainReadable(
+      ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _alerts.length,
+        itemBuilder: (context, idx) {
+          final a = _alerts[idx];
+          return Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              leading: Icon(
+                Icons.warning_rounded,
+                color: a.severity == 'CRITICAL' ? Colors.red : Colors.amber,
+              ),
+              title: Text('${a.nodeId}: ${a.subject}'),
+              subtitle: Text('${a.message} (${a.state})'),
+              trailing: a.state == 'FIRING'
+                  ? OutlinedButton(
+                      onPressed: () async {
+                        await HubClient(config: _config).acknowledgeAlert(a.id);
+                        await _refreshAll();
+                      },
+                      child: const Text('Ack'),
+                    )
+                  : null,
             ),
-            title: Text('${a.nodeId}: ${a.subject}'),
-            subtitle: Text('${a.message} (${a.state})'),
-            trailing: a.state == 'FIRING'
-                ? OutlinedButton(
-                    onPressed: () async {
-                      await HubClient(config: _config).acknowledgeAlert(a.id);
-                      await _refreshAll();
-                    },
-                    child: const Text('Ack'),
-                  )
-                : null,
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
