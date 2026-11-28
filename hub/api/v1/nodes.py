@@ -48,6 +48,8 @@ class NodeUpdateRequest(BaseModel):
 def _summary(node, group_slug: str) -> dict:
     t = node.last_telemetry or {}
     s = extract_scalars(t)
+    batt = t.get("battery") if isinstance(t.get("battery"), dict) else {}
+    labels = node.labels if isinstance(node.labels, dict) else {}
     return {
         "node_id": node.node_id,
         "hostname": node.hostname,
@@ -68,6 +70,8 @@ def _summary(node, group_slug: str) -> dict:
         "zfs_pools_count": int(s["zfs_pools_count"]),
         "zfs_degraded_count": int(s["zfs_degraded_count"]),
         "battery_pct": s.get("battery.pct"),
+        "battery_charging": bool(batt.get("charging")) if "charging" in batt else None,
+        "tracker_id": labels.get("tracker_id"),
         "last_location": node.last_location,
     }
 
@@ -183,6 +187,8 @@ async def update_node(
         labels["custom_device_class"] = True
         changes["device_class"] = dc
 
+    node.labels = labels
+
     if req.clear_location:
         node.last_location = None
         changes["location"] = None
@@ -200,13 +206,15 @@ async def update_node(
         if loc is None:
             raise HTTPException(status_code=422, detail="Invalid coordinates")
         node.last_location = loc
-        changes["location"] = loc
         if lm.has_feature("geofencing"):
             from hub.ee.geofencing import evaluate_geofences
 
-            await evaluate_geofences(session, tenant_id, node)
-
-    node.labels = labels
+            inside = await evaluate_geofences(session, tenant_id, node)
+            if inside and not req.location.zone:
+                loc = {**loc, "zone": inside[0]}
+                node.last_location = loc
+        changes["location"] = loc
+        nodes_repo.append_location_breadcrumb(node, loc)
 
     if group_slug is None:
         groups = {g.id: g.slug for g in await groups_repo.list_groups(session, tenant_id)}

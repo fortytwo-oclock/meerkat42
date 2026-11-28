@@ -33,7 +33,33 @@ export interface NodeSummary {
   zfs_pools_count: number;
   zfs_degraded_count: number;
   battery_pct?: number | null;
+  battery_charging?: boolean | null;
+  tracker_id?: string | null;
   last_location?: DeviceLocation | null;
+}
+
+export interface LocationBreadcrumb {
+  lat: number;
+  lon: number;
+  ts: string;
+  accuracy_m?: number;
+  speed_mps?: number;
+  battery_pct?: number;
+  zone?: string;
+}
+
+export interface PersonTrackerSetupResult {
+  node_id: string;
+  hostname: string;
+  circle: string;
+  tracker_id: string;
+  platform: string;
+  token: string;
+  owntracks_url: string;
+  owntracks_base_url: string;
+  basic_username: string;
+  otrc_filename: string;
+  otrc_config: Record<string, unknown>;
 }
 
 export interface AlertEvent {
@@ -798,6 +824,29 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ product_id, customer_email, interval }),
     }),
+
+  setupPersonTracker: (body: {
+    name: string;
+    circle?: string;
+    create_circle?: boolean;
+    tracker_id?: string;
+    platform?: "ios" | "android";
+  }) =>
+    j<PersonTrackerSetupResult>(`/api/v1/location/setup`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  locationHistory: (nodeId: string, hours = 24) =>
+    j<{
+      node_id: string;
+      hostname: string;
+      tracker_id: string;
+      hours: number;
+      points: LocationBreadcrumb[];
+      total: number;
+      current_location: DeviceLocation | null;
+    }>(`/api/v1/location/history/${encodeURIComponent(nodeId)}?hours=${hours}`),
 };
 
 export function wsUrl(path: string): string {

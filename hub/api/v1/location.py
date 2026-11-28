@@ -1,0 +1,407 @@
+"""iOS OwnTracks background GPS ingest, 1-tap .otrc provisioning, and breadcrumb history."""
+from __future__ import annotations
+
+import base64
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from hub.agent_auth import authenticate_agent
+from hub.config import get_settings
+from hub.db.session import get_session
+from hub.deps import (
+    Principal,
+    authenticate,
+    get_tenant_id,
+    get_tenant_license_manager,
+    require_admin,
+    viewer_scope,
+)
+from hub.ee.geofencing import evaluate_geofences
+from hub.license_manager import LicenseManager
+from hub.models.node import DeviceClass, Node, NodeStatus
+from hub.repositories import agent_tokens as agent_tokens_repo
+from hub.repositories import groups as groups_repo
+from hub.repositories import nodes as nodes_repo
+from hub.repositories import remote as remote_repo
+from hub.repositories import tenants as tenants_repo
+from hub.ws.bus import bus
+
+router = APIRouter()
+
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def _slugify(raw: str) -> str:
+    slug = _SLUG_RE.sub("-", raw.strip().lower()).strip("-")
+    return slug[:32] or "person"
+
+
+def _default_tracker_id(name: str) -> str:
+    parts = [p for p in re.split(r"\s+", name.strip()) if p]
+    if len(parts) >= 2:
+        return (parts[0][0] + parts[1][0]).upper()
+    cleaned = re.sub(r"[^A-Za-z0-9]", "", name).upper()
+    return (cleaned[:2] or "ME").ljust(2, "X")[:2]
+
+
+def _extract_presented_token(
+    *,
+    query_token: str | None,
+    authorization: str | None,
+    x_auth_token: str | None,
+) -> tuple[str, str | None]:
+    """Return `(presented_token, basic_username)` from query, Bearer, Basic, or X-Auth-Token."""
+    if query_token and query_token.strip():
+        return query_token.strip(), None
+    if x_auth_token and x_auth_token.strip():
+        return x_auth_token.strip(), None
+    if authorization:
+        auth = authorization.strip()
+        lower = auth.lower()
+        if lower.startswith("bearer "):
+            return auth[7:].strip(), None
+        if lower.startswith("basic "):
+            try:
+                decoded = base64.b64decode(auth[6:].strip()).decode("utf-8")
+                if ":" in decoded:
+                    user, pwd = decoded.split(":", 1)
+                    if pwd.strip():
+                        return pwd.strip(), user.strip() or None
+                    if user.strip():
+                        return user.strip(), None
+            except Exception:
+                return "", None
+    return "", None
+
+
+def _public_base_url(request: Request) -> str:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    if host:
+        return f"{proto}://{host}".rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+class PersonTrackerSetupRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    circle: str = Field(default="family", min_length=1, max_length=120)
+    create_circle: bool = True
+    tracker_id: str | None = Field(default=None, max_length=4)
+    platform: str = Field(default="ios", max_length=16)
+
+
+@router.post("/location/setup")
+async def setup_person_tracker(
+    req: PersonTrackerSetupRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    principal: Principal = Depends(require_admin),
+) -> dict:
+    """Provision a person/iPhone tracker with a dedicated enrollment token and 1-tap OwnTracks `.otrc`."""
+    name = req.name.strip()
+    platform = req.platform.strip().lower()
+    if platform not in {"ios", "android"}:
+        platform = "ios"
+
+    circle_input = req.circle.strip() or "family"
+    if req.create_circle:
+        group = await groups_repo.get_or_create(session, tenant_id, circle_input)
+    else:
+        group = await groups_repo.get_by_slug(session, tenant_id, circle_input.lower())
+        if group is None:
+            group = await groups_repo.get_or_create(session, tenant_id, circle_input)
+
+    tid = (req.tracker_id or "").strip().upper()[:2] or _default_tracker_id(name)
+    slug = _slugify(name)
+    node_id = f"{platform}-{slug}-{secrets.token_hex(2)}"
+
+    _, raw_token = await agent_tokens_repo.create(
+        session,
+        tenant_id=tenant_id,
+        group_id=group.id,
+        name=f"tracker:{name}",
+        created_by=principal.label,
+        expires_at=None,
+    )
+
+    now = datetime.now(timezone.utc)
+    node = Node(
+        node_id=node_id,
+        hostname=name,
+        group_id=group.id,
+        device_class=DeviceClass.MOBILE.value,
+        platform=platform,
+        agent_version="owntracks-http",
+        status=NodeStatus.UNKNOWN,
+        first_seen=now,
+        labels={
+            "custom_hostname": True,
+            "custom_group": True,
+            "custom_device_class": True,
+            "tracker_id": tid,
+            "is_person": True,
+        },
+    )
+    session.add(node)
+    await remote_repo.append_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=principal.label,
+        action="location.tracker_provisioned",
+        target_type="node",
+        target_id=node_id,
+        details={"hostname": name, "circle": group.slug, "platform": platform, "tracker_id": tid},
+    )
+    await session.commit()
+
+    base_url = _public_base_url(request)
+    owntracks_base_url = f"{base_url}/api/v1/location/owntracks"
+    owntracks_url = (
+        f"{owntracks_base_url}?token={raw_token}&node_id={node_id}&platform={platform}"
+    )
+    otrc_config = {
+        "_type": "configuration",
+        "mode": 3,
+        "url": owntracks_url,
+        "auth": False,
+        "tid": tid,
+        "deviceId": node_id,
+        "username": slug,
+        "monitoring": 1,
+        "locatorInterval": 60,
+        "locatorDisplacement": 50,
+        "positions": 50,
+        "cmd": False,
+    }
+
+    return {
+        "node_id": node_id,
+        "hostname": name,
+        "circle": group.slug,
+        "tracker_id": tid,
+        "platform": platform,
+        "token": raw_token,
+        "owntracks_url": owntracks_url,
+        "owntracks_base_url": f"{owntracks_base_url}?node_id={node_id}&platform={platform}",
+        "basic_username": slug,
+        "otrc_filename": f"openmeerkat-{slug}.otrc",
+        "otrc_config": otrc_config,
+    }
+
+
+@router.post("/location/owntracks")
+async def ingest_owntracks(
+    request: Request,
+    token: str | None = Query(default=None),
+    node_id: str | None = Query(default=None),
+    platform: str | None = Query(default="ios"),
+    circle: str | None = Query(default=None),
+    authorization: str | None = Header(default=None),
+    x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    x_limit_u: str | None = Header(default=None, alias="X-Limit-U"),
+    x_limit_d: str | None = Header(default=None, alias="X-Limit-D"),
+    session: AsyncSession = Depends(get_session),
+) -> list:
+    """OwnTracks HTTP mode endpoint for 24/7 iOS & Android background GPS tracking.
+
+    Accepts `?token=<cpa_...>`, `Authorization: Bearer <token>`, or HTTP Basic Auth
+    (`username: <anything>, password: <token>`). Returns `[]` per the OwnTracks HTTP spec.
+    """
+    settings = get_settings()
+    default_tenant = await tenants_repo.get_default_tenant(session)
+    presented, basic_user = _extract_presented_token(
+        query_token=token,
+        authorization=authorization,
+        x_auth_token=x_auth_token,
+    )
+    if not presented:
+        raise HTTPException(status_code=401, detail="Missing tracker token")
+
+    identity = await authenticate_agent(
+        session,
+        presented=presented,
+        default_tenant_id=default_tenant.id,
+        settings=settings,
+    )
+    if identity is None or identity.label == "anonymous-agent":
+        raise HTTPException(status_code=401, detail="Invalid or revoked tracker token")
+
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid OwnTracks JSON payload") from exc
+
+    if not isinstance(payload, dict):
+        return []
+
+    msg_type = str(payload.get("_type") or "").strip().lower()
+    if msg_type not in {"location", "transition"}:
+        # Acknowledge lwt / waypoint / status / cmd frames cleanly
+        return []
+
+    lat = payload.get("lat")
+    lon = payload.get("lon")
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+        return []
+
+    tid = str(payload.get("tid") or "").strip().upper()[:2] or None
+    derived_id = (
+        (node_id or "").strip()
+        or (x_limit_d or "").strip()
+        or (x_limit_u or "").strip()
+        or (basic_user or "").strip()
+        or (f"ios-{tid.lower()}" if tid else "ios-tracker")
+    )
+    resolved_node_id = re.sub(r"[^a-zA-Z0-9._-]", "-", derived_id)[:120]
+    norm_platform = (platform or "ios").strip().lower()
+    if norm_platform not in {"ios", "android"}:
+        norm_platform = "ios"
+
+    target_group = (circle or identity.group_slug or "family").strip()
+    remote_ip = request.client.host if request.client else "unknown"
+
+    try:
+        node = await nodes_repo.upsert_handshake(
+            session,
+            tenant_id=identity.tenant_id,
+            node_id=resolved_node_id,
+            hostname=(x_limit_u or basic_user or resolved_node_id),
+            arch="arm64",
+            client_group=target_group,
+            agent_version="owntracks-http",
+            remote_ip=remote_ip,
+            device_class=DeviceClass.MOBILE.value,
+            platform=norm_platform,
+            hardware_info={"runtime": "owntracks-http"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    now = datetime.now(timezone.utc)
+    tst = payload.get("tst")
+    if isinstance(tst, (int, float)) and tst > 1_000_000_000:
+        updated_at = datetime.fromtimestamp(float(tst), tz=timezone.utc).isoformat()
+    else:
+        updated_at = now.isoformat()
+
+    vel_kmh = payload.get("vel")
+    speed_mps = (
+        round(float(vel_kmh) / 3.6, 2)
+        if isinstance(vel_kmh, (int, float)) and float(vel_kmh) >= 0
+        else None
+    )
+
+    zone_hint: str | None = None
+    inregions = payload.get("inregions")
+    if isinstance(inregions, list) and inregions:
+        zone_hint = str(inregions[0]).strip() or None
+    elif isinstance(payload.get("desc"), str) and payload.get("desc").strip():
+        if msg_type != "transition" or payload.get("event") == "enter":
+            zone_hint = payload["desc"].strip()
+
+    raw_loc = {
+        "lat": float(lat),
+        "lon": float(lon),
+        "accuracy_m": float(payload["acc"]) if isinstance(payload.get("acc"), (int, float)) else None,
+        "altitude_m": float(payload["alt"]) if isinstance(payload.get("alt"), (int, float)) else None,
+        "speed_mps": speed_mps,
+        "zone": zone_hint,
+        "source": "owntracks",
+        "updated_at": updated_at,
+    }
+    loc = nodes_repo.sanitize_location(raw_loc)
+    if loc is None:
+        return []
+
+    node.last_location = loc
+
+    batt_raw = payload.get("batt")
+    batt_pct: float | None = None
+    if isinstance(batt_raw, (int, float)) and 0 <= float(batt_raw) <= 100:
+        batt_pct = float(batt_raw)
+        bs = payload.get("bs")
+        charging = bs in (2, 3) if isinstance(bs, int) else False
+        telemetry = dict(node.last_telemetry) if isinstance(node.last_telemetry, dict) else {}
+        telemetry["battery"] = {"pct": batt_pct, "charging": charging}
+        node.last_telemetry = telemetry
+
+    labels = dict(node.labels) if isinstance(node.labels, dict) else {}
+    if tid and not labels.get("tracker_id"):
+        labels["tracker_id"] = tid
+    labels["is_person"] = True
+    node.labels = labels
+
+    # Always evaluate Places (GeofenceZones) for arrival/departure alerts & Place badge
+    inside_places = await evaluate_geofences(session, identity.tenant_id, node)
+    if inside_places:
+        loc = {**loc, "zone": inside_places[0]}
+        node.last_location = loc
+
+    nodes_repo.append_location_breadcrumb(node, loc, battery_pct=batt_pct)
+    await session.commit()
+
+    await bus.publish(
+        {
+            "type": "node.telemetry",
+            "node_id": node.node_id,
+            "tenant_id": identity.tenant_id,
+            "group_id": node.group_id,
+        }
+    )
+    return []
+
+
+@router.get("/location/history/{node_id}")
+async def get_location_history(
+    node_id: str,
+    hours: int = Query(default=24, ge=1, le=168),
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    scope: str | None = Depends(viewer_scope),
+    _: Principal = Depends(authenticate),
+) -> dict:
+    """Return breadcrumb GPS trail for a tracked person or device."""
+    node = await nodes_repo.get_for_tenant(session, tenant_id, node_id)
+    if node is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    if scope:
+        groups = {g.id: g.slug for g in await groups_repo.list_groups(session, tenant_id)}
+        if groups.get(node.group_id) != scope:
+            raise HTTPException(status_code=404, detail="Device not found")
+
+    labels = node.labels if isinstance(node.labels, dict) else {}
+    raw_hist = labels.get("location_history")
+    history = list(raw_hist) if isinstance(raw_hist, list) else []
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    points: list[dict] = []
+    for item in history:
+        if not isinstance(item, dict) or "lat" not in item or "lon" not in item:
+            continue
+        ts_str = item.get("ts")
+        if isinstance(ts_str, str):
+            try:
+                dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if dt < cutoff:
+                    continue
+            except ValueError:
+                pass
+        points.append(item)
+
+    return {
+        "node_id": node.node_id,
+        "hostname": node.hostname,
+        "tracker_id": labels.get("tracker_id") or _default_tracker_id(node.hostname),
+        "hours": hours,
+        "points": points,
+        "total": len(points),
+        "current_location": node.last_location,
+    }

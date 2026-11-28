@@ -197,6 +197,100 @@ async def upsert_handshake(
 sanitize_location = _sanitize_location
 
 
+def append_location_breadcrumb(
+    node: Node,
+    loc: dict,
+    *,
+    battery_pct: float | None = None,
+    max_points: int = 500,
+    min_move_m: float = 15.0,
+    min_interval_sec: float = 300.0,
+    max_age_days: int = 7,
+) -> list[dict]:
+    """Append a deduplicated GPS breadcrumb point into `node.labels['location_history']`.
+
+    Keeps stationary chatter compact while preserving full movement paths,
+    zone transitions, and timestamps over a rolling 7-day window.
+    """
+    from hub.ee.geofencing import haversine_meters
+
+    labels = dict(node.labels) if isinstance(node.labels, dict) else {}
+    raw_hist = labels.get("location_history")
+    history: list[dict] = list(raw_hist) if isinstance(raw_hist, list) else []
+
+    now = datetime.now(timezone.utc)
+    ts_str = str(loc.get("updated_at") or now.isoformat())
+    try:
+        point_dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+        if point_dt.tzinfo is None:
+            point_dt = point_dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        point_dt = now
+        ts_str = now.isoformat()
+
+    cutoff = now - timedelta(days=max_age_days)
+    pruned: list[dict] = []
+    for item in history:
+        if not isinstance(item, dict) or "lat" not in item or "lon" not in item:
+            continue
+        item_ts = item.get("ts")
+        if isinstance(item_ts, str):
+            try:
+                dt = datetime.fromisoformat(item_ts.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                if dt < cutoff:
+                    continue
+            except ValueError:
+                pass
+        pruned.append(item)
+
+    lat = float(loc["lat"])
+    lon = float(loc["lon"])
+    zone = loc.get("zone")
+    should_append = True
+    if pruned:
+        last = pruned[-1]
+        dist_m = haversine_meters(float(last["lat"]), float(last["lon"]), lat, lon)
+        elapsed_sec = min_interval_sec
+        if isinstance(last.get("ts"), str):
+            try:
+                last_dt = datetime.fromisoformat(last["ts"].replace("Z", "+00:00"))
+                if last_dt.tzinfo is None:
+                    last_dt = last_dt.replace(tzinfo=timezone.utc)
+                elapsed_sec = abs((point_dt - last_dt).total_seconds())
+            except ValueError:
+                pass
+        zone_changed = (last.get("zone") or None) != (zone or None)
+        if dist_m < min_move_m and elapsed_sec < min_interval_sec and not zone_changed:
+            # Refresh latest stationary point's timestamp/battery without creating duplicate dots
+            pruned[-1] = {
+                **last,
+                "ts": ts_str,
+                **({"battery_pct": round(float(battery_pct), 1)} if battery_pct is not None else {}),
+            }
+            should_append = False
+
+    if should_append:
+        entry: dict = {"lat": round(lat, 6), "lon": round(lon, 6), "ts": ts_str}
+        if loc.get("accuracy_m") is not None:
+            entry["accuracy_m"] = round(float(loc["accuracy_m"]), 1)
+        if loc.get("speed_mps") is not None:
+            entry["speed_mps"] = round(float(loc["speed_mps"]), 2)
+        if battery_pct is not None:
+            entry["battery_pct"] = round(float(battery_pct), 1)
+        if zone:
+            entry["zone"] = str(zone)
+        pruned.append(entry)
+
+    if len(pruned) > max_points:
+        pruned = pruned[-max_points:]
+
+    labels["location_history"] = pruned
+    node.labels = labels
+    return pruned
+
+
 async def record_telemetry(
     session: AsyncSession, node_id: str, telemetry: dict
 ) -> Node | None:
@@ -213,13 +307,18 @@ async def record_telemetry(
     node.kernel = telemetry.get("kernel") or node.kernel
     node.agent_version = telemetry.get("agent_version") or node.agent_version
     if norm_dc := _normalize_device_class(telemetry.get("device_class")):
-        node.device_class = norm_dc
+        labels = node.labels if isinstance(node.labels, dict) else {}
+        if not labels.get("custom_device_class"):
+            node.device_class = norm_dc
     if norm_plat := _normalize_platform(telemetry.get("platform"), telemetry.get("os")):
         node.platform = norm_plat
     if isinstance(telemetry.get("hardware"), dict) and telemetry["hardware"]:
         node.hardware_info = telemetry["hardware"]
     if loc := _sanitize_location(telemetry.get("location")):
         node.last_location = loc
+        batt = telemetry.get("battery") if isinstance(telemetry.get("battery"), dict) else {}
+        batt_pct = batt.get("pct") if isinstance(batt.get("pct"), (int, float)) else None
+        append_location_breadcrumb(node, loc, battery_pct=batt_pct)
     await session.flush()
     return node
 
