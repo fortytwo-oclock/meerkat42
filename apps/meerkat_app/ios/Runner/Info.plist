@@ -58,10 +58,12 @@
 			</array>
 		</dict>
 	</dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Meerkat42 optionally reports device coordinates when you enable opt-in device tracking.</string>
+	<string>OpenMeerkat optionally reports device coordinates when you enable opt-in device tracking.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Meerkat42 uses significant location updates only when enterprise device tracking or geofencing is explicitly enabled.</string>
+	<string>OpenMeerkat uses significant location updates only when device tracking or geofencing is explicitly enabled.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
