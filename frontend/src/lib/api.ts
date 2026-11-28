@@ -791,6 +791,22 @@ export const api = {
       body: JSON.stringify({ token: clerkToken }),
     }),
 
+  mapTileUsage: () =>
+    j<{
+      provider: string;
+      key_configured: boolean;
+      month_utc: string;
+      upstream_requests: number;
+      cache_hits: number;
+      total_tiles_served: number;
+      cache_hit_ratio_pct: number;
+      monthly_limit: number;
+      hard_cap: number;
+      warning_threshold_pct: number;
+      percent_used: number;
+      status: "ok" | "warning" | "capped";
+    }>(`/api/v1/map/usage`),
+
   portalSummary: () =>
     j<{
       principal: PrincipalInfo;

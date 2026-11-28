@@ -83,6 +83,9 @@ services:
       CLERK_ISSUER: ${CLERK_ISSUER:-}
       CLERK_JWKS_URL: ${CLERK_JWKS_URL:-}
       CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+      CARTO_BASEMAPS_API_KEY: ${CARTO_BASEMAPS_API_KEY:-}
+      CARTO_MONTHLY_LIMIT: ${CARTO_MONTHLY_LIMIT:-1000000}
+      CARTO_MONTHLY_HARD_CAP: ${CARTO_MONTHLY_HARD_CAP:-950000}
     depends_on:
       migrate:
         condition: service_completed_successfully

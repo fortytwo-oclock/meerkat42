@@ -141,6 +141,12 @@ class Settings(BaseSettings):
     clerk_jwks_url: str = ""
     clerk_jwt_key: str = ""
 
+    # --- CARTO Basemaps Commercial Tile Proxy & Usage Metering ---------
+    carto_basemaps_api_key: str = ""
+    carto_monthly_limit: int = 1_000_000
+    carto_monthly_hard_cap: int = 950_000
+    map_tile_cache_dir: str = "./data/tile_cache"
+
     # --- Built-in Model Context Protocol (MCP) AI Server ---------------
     mcp_enabled: bool = True
 

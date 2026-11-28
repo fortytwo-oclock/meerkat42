@@ -124,6 +124,15 @@ export default function GeoMapPage() {
 
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tileUsage, setTileUsage] = useState<{
+    month_utc: string;
+    upstream_requests: number;
+    cache_hits: number;
+    cache_hit_ratio_pct: number;
+    monthly_limit: number;
+    percent_used: number;
+    status: "ok" | "warning" | "capped";
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -133,6 +142,10 @@ export default function GeoMapPage() {
     } catch {
       // AuthGate handles unauthenticated state
     }
+    api
+      .mapTileUsage()
+      .then((u) => setTileUsage(u))
+      .catch(() => {});
     try {
       const gf = await api.geofences();
       setGeofences(gf.geofences);
@@ -364,6 +377,22 @@ export default function GeoMapPage() {
               {located.length} / {visibleNodes.length} located
             </Badge>
             <Badge variant="secondary">{geofences.length} places</Badge>
+            {tileUsage && (
+              <Badge
+                variant={
+                  tileUsage.status === "capped"
+                    ? "destructive"
+                    : tileUsage.status === "warning"
+                      ? "warning"
+                      : "outline"
+                }
+                title={`CARTO Basemaps (${tileUsage.month_utc} UTC): ${tileUsage.upstream_requests.toLocaleString()} upstream / ${tileUsage.monthly_limit.toLocaleString()} free monthly limit (${tileUsage.cache_hits.toLocaleString()} served free from Hub cache)`}
+              >
+                Tiles ({tileUsage.month_utc}): {tileUsage.upstream_requests.toLocaleString()} /{" "}
+                {(tileUsage.monthly_limit / 1000).toFixed(0)}k ({tileUsage.percent_used.toFixed(2)}%)
+                {tileUsage.cache_hits > 0 ? ` · ${tileUsage.cache_hit_ratio_pct.toFixed(0)}% cached` : ""}
+              </Badge>
+            )}
           </div>
         </div>
 
