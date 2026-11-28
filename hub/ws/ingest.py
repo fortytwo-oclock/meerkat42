@@ -42,6 +42,7 @@ async def agent_stream(websocket: WebSocket) -> None:
             settings=settings,
         )
     if identity is None:
+        log.warning("agent auth rejected from %s (token_len=%d)", client_ip, len(presented))
         await websocket.send_json({"error": "UNAUTHORIZED", "message": "invalid agent token"})
         await websocket.close(code=4401)
         return
