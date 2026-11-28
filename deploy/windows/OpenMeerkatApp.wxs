@@ -1,0 +1,79 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="OpenMeerkat"
+      Manufacturer="42 O'Clock Studios"
+      Version="$(var.AppVersion)"
+      UpgradeCode="8E9A74B1-6D2C-4F5A-9B3E-21C7A8D4E601"
+      Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="OpenMeerkatIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="OpenMeerkatIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://openmeerkat.com" />
+    <Property Id="ARPHELPLINK" Value="https://openmeerkat.com/support/" />
+
+    <!-- Enterprise AD GPO / Intune msiexec properties -->
+    <Property Id="HUB_URL" Secure="yes" />
+    <Property Id="ENROLL_TOKEN" Secure="yes" />
+    <Property Id="CLIENT_GROUP" Secure="yes" />
+    <Property Id="OPERATOR_TOKEN" Secure="yes" />
+    <Property Id="LOCK_SERVER" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="OpenMeerkat" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="OpenMeerkat" />
+    </StandardDirectory>
+
+    <Feature Id="MainApplication" Title="OpenMeerkat Desktop App" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="AppShortcuts" />
+      <ComponentRef Id="PolicyHubUrl" />
+      <ComponentRef Id="PolicyEnrollToken" />
+      <ComponentRef Id="PolicyClientGroup" />
+      <ComponentRef Id="PolicyOperatorToken" />
+      <ComponentRef Id="PolicyLockServer" />
+    </Feature>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.SourceDir)\**" />
+    </ComponentGroup>
+
+    <Component Id="AppShortcuts" Directory="AppMenuFolder" Guid="B7F2C904-3E1A-4D88-9C45-7A2E6F1D0B12">
+      <Shortcut
+          Id="StartMenuShortcut"
+          Name="OpenMeerkat"
+          Description="OpenMeerkat Fleet &amp; Device Monitor"
+          Target="[INSTALLFOLDER]meerkat_app.exe"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="OpenMeerkatIcon.ico" />
+      <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\App" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- Write HKLM\SOFTWARE\Policies\Meerkat42 keys only when passed via msiexec -->
+    <Component Id="PolicyHubUrl" Directory="INSTALLFOLDER" Guid="C1A84E21-5F2B-47C3-A91D-10B3E4C5A101" Condition="HUB_URL">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Policies\Meerkat42" Name="HubURL" Type="string" Value="[HUB_URL]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="PolicyEnrollToken" Directory="INSTALLFOLDER" Guid="C1A84E21-5F2B-47C3-A91D-10B3E4C5A102" Condition="ENROLL_TOKEN">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Policies\Meerkat42" Name="EnrollToken" Type="string" Value="[ENROLL_TOKEN]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="PolicyClientGroup" Directory="INSTALLFOLDER" Guid="C1A84E21-5F2B-47C3-A91D-10B3E4C5A103" Condition="CLIENT_GROUP">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Policies\Meerkat42" Name="ClientGroup" Type="string" Value="[CLIENT_GROUP]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="PolicyOperatorToken" Directory="INSTALLFOLDER" Guid="C1A84E21-5F2B-47C3-A91D-10B3E4C5A104" Condition="OPERATOR_TOKEN">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Policies\Meerkat42" Name="OperatorToken" Type="string" Value="[OPERATOR_TOKEN]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="PolicyLockServer" Directory="INSTALLFOLDER" Guid="C1A84E21-5F2B-47C3-A91D-10B3E4C5A105" Condition="LOCK_SERVER">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Policies\Meerkat42" Name="LockServer" Type="integer" Value="[LOCK_SERVER]" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

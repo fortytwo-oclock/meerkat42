@@ -1,0 +1,84 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="OpenMeerkat Edge Agent"
+      Manufacturer="42 O'Clock Studios"
+      Version="$(var.AppVersion)"
+      UpgradeCode="4D2E9B70-1C8F-4A6D-8E3B-9F5C2A1D7402"
+      Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="OpenMeerkatAgentIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="OpenMeerkatAgentIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://openmeerkat.com" />
+    <Property Id="ARPHELPLINK" Value="https://openmeerkat.com/support/" />
+
+    <!-- Enterprise AD GPO / Intune / RMM msiexec properties -->
+    <Property Id="HUB_URL" Secure="yes" />
+    <Property Id="ENROLL_TOKEN" Secure="yes" />
+    <Property Id="AUTH_TOKEN" Secure="yes" />
+    <Property Id="CLIENT_GROUP" Secure="yes" />
+    <Property Id="NODE_ID" Secure="yes" />
+    <Property Id="PUSH_INTERVAL_SEC" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="OpenMeerkat Agent" />
+    </StandardDirectory>
+
+    <Feature Id="AgentServiceFeature" Title="OpenMeerkat 24/7 Edge Agent Service" Level="1">
+      <ComponentRef Id="AgentServiceComponent" />
+      <ComponentRef Id="AgentHubUrl" />
+      <ComponentRef Id="AgentEnrollToken" />
+      <ComponentRef Id="AgentAuthToken" />
+      <ComponentRef Id="AgentClientGroup" />
+      <ComponentRef Id="AgentNodeId" />
+      <ComponentRef Id="AgentPushInterval" />
+    </Feature>
+
+    <Component Id="AgentServiceComponent" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3100">
+      <File Id="MeerkatAgentExe" Source="$(var.AgentExePath)" Name="meerkat-agent.exe" KeyPath="yes" />
+      <ServiceInstall
+          Id="OpenMeerkatAgentServiceInstall"
+          Name="OpenMeerkatAgent"
+          DisplayName="OpenMeerkat Edge Monitoring Agent"
+          Description="Streams real-time host telemetry and health status to your OpenMeerkat Hub."
+          Type="ownProcess"
+          Start="auto"
+          ErrorControl="normal"
+          Account="LocalSystem" />
+      <ServiceControl
+          Id="OpenMeerkatAgentServiceControl"
+          Name="OpenMeerkatAgent"
+          Start="install"
+          Stop="both"
+          Remove="uninstall"
+          Wait="yes" />
+    </Component>
+
+    <!-- Write configuration to HKLM\SOFTWARE\OpenMeerkat\Agent (GPO under HKLM\SOFTWARE\Policies\Meerkat42 takes precedence) -->
+    <Component Id="AgentHubUrl" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3101" Condition="HUB_URL">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="HubURL" Type="string" Value="[HUB_URL]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="AgentEnrollToken" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3102" Condition="ENROLL_TOKEN">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="EnrollToken" Type="string" Value="[ENROLL_TOKEN]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="AgentAuthToken" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3103" Condition="AUTH_TOKEN">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="AuthToken" Type="string" Value="[AUTH_TOKEN]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="AgentClientGroup" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3104" Condition="CLIENT_GROUP">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="ClientGroup" Type="string" Value="[CLIENT_GROUP]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="AgentNodeId" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3105" Condition="NODE_ID">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="NodeID" Type="string" Value="[NODE_ID]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="AgentPushInterval" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3106" Condition="PUSH_INTERVAL_SEC">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="PushIntervalSec" Type="integer" Value="[PUSH_INTERVAL_SEC]" KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

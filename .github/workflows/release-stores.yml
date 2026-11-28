@@ -238,7 +238,7 @@ jobs:
           path: apps/meerkat_app/build/windows/${{ matrix.arch }}/runner/Release/**
 
   windows-store-app:
-    name: Bundle & Submit Windows Universal MSIXBundle (x64 + ARM64)
+    name: Bundle Windows MSIXBundle & Enterprise AD/Intune MSIs
     needs: [windows-build]
     runs-on: windows-latest
     defaults:
@@ -246,6 +246,10 @@ jobs:
         working-directory: apps/meerkat_app
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
       - uses: actions/download-artifact@v4
         with:
           name: openmeerkat-windows-x64-msix
@@ -254,13 +258,81 @@ jobs:
         with:
           name: openmeerkat-windows-arm64-msix
           path: apps/meerkat_app/dist/windows/bundle_in
+      - uses: actions/download-artifact@v4
+        with:
+          name: meerkat42-windows-x64-release
+          path: apps/meerkat_app/dist/windows/app_release_x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: meerkat42-windows-arm64-release
+          path: apps/meerkat_app/dist/windows/app_release_arm64
       - name: Create Universal MSIXBundle (x64 + ARM64)
         shell: pwsh
         run: |
           $makeappx = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
           & $makeappx bundle /d "dist/windows/bundle_in" /p "dist/windows/openmeerkat-windows.msixbundle" /o
           Get-Item "dist/windows/openmeerkat-windows.msixbundle"
-      - name: Sign MSIXBundle when local PFX certificate is configured
+      - name: Build Enterprise AD GPO / Intune MSI Installers (App x64/ARM64 + Agent Service x64/ARM64/x86)
+        shell: pwsh
+        run: |
+          $pubspec = Get-Content pubspec.yaml | Select-String '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+?([0-9]*)'
+          $verBase = $pubspec.Matches[0].Groups[1].Value
+          $verBuild = if ($pubspec.Matches[0].Groups[2].Value) { $pubspec.Matches[0].Groups[2].Value } else { "0" }
+          $msiVer = "$verBase.$verBuild"
+
+          # Install WiX Toolset v5
+          dotnet tool install --global wix --version 5.0.2
+          $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
+
+          # Cross-compile Go Edge Agents (Windows x64, ARM64, and 32-bit x86) with native Windows Service support
+          $agentOut = (Resolve-Path ".").Path + "\dist\windows\agents"
+          New-Item -ItemType Directory -Force -Path $agentOut | Out-Null
+          Push-Location ../..
+          python scripts/build_agent_artifacts.py --target windows-amd64 --target windows-arm64 --target windows-386 --output-dir "$agentOut"
+          Pop-Location
+
+          $msiDir = (Resolve-Path ".").Path + "\dist\windows\enterprise_msi"
+          New-Item -ItemType Directory -Force -Path "$msiDir\admx" | Out-Null
+          $iconPath = (Resolve-Path "windows\runner\resources\app_icon.ico").Path
+
+          # 1. Desktop App MSIs (x64 & ARM64)
+          foreach ($arch in @("x64", "arm64")) {
+            $srcDir = (Resolve-Path "dist\windows\app_release_$arch").Path
+            & $wix build "..\..\deploy\windows\OpenMeerkatApp.wxs" `
+              -arch $arch `
+              -d "AppVersion=$msiVer" `
+              -d "SourceDir=$srcDir" `
+              -d "IconPath=$iconPath" `
+              -o "$msiDir\OpenMeerkat-App-$arch.msi"
+            if ($LASTEXITCODE -ne 0) { throw "WiX build failed for OpenMeerkat-App-$arch.msi" }
+          }
+
+          # 2. 24/7 Background Edge Agent Windows Service MSIs (x64, ARM64 & 32-bit x86)
+          $agentTargets = @(
+            @{ arch = "x64";   file = "control-plane-agent-windows-amd64.exe" },
+            @{ arch = "arm64"; file = "control-plane-agent-windows-arm64.exe" },
+            @{ arch = "x86";   file = "control-plane-agent-windows-386.exe" }
+          )
+          foreach ($t in $agentTargets) {
+            $exePath = Join-Path $agentOut $t.file
+            & $wix build "..\..\deploy\windows\OpenMeerkatAgent.wxs" `
+              -arch $t.arch `
+              -d "AppVersion=$msiVer" `
+              -d "AgentExePath=$exePath" `
+              -d "IconPath=$iconPath" `
+              -o "$msiDir\OpenMeerkat-Agent-$($t.arch).msi"
+            if ($LASTEXITCODE -ne 0) { throw "WiX build failed for OpenMeerkat-Agent-$($t.arch).msi" }
+          }
+
+          # Include ADMX/ADML Group Policy templates + Enterprise Deployment Guide + SHA256SUMS
+          Copy-Item -Recurse -Force "..\..\deploy\windows\admx\*" "$msiDir\admx\"
+          Copy-Item -Force "..\..\deploy\windows\ENTERPRISE_DEPLOYMENT.md" "$msiDir\"
+          Get-ChildItem "$msiDir\*.msi" | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)"
+          } | Set-Content -Encoding ASCII "$msiDir\SHA256SUMS.txt"
+          Get-ChildItem "$msiDir\*.msi" | Select-Object Name, Length
+      - name: Sign MSIXBundle and Enterprise MSIs when local PFX certificate is configured
         if: env.WINDOWS_CERT_BASE64 != ''
         env:
           WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
@@ -270,6 +342,9 @@ jobs:
           [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
           $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
           & $signtool sign /fd SHA256 /f cert.pfx /p $env:WINDOWS_CERT_PASSWORD "dist/windows/openmeerkat-windows.msixbundle"
+          Get-ChildItem "dist/windows/enterprise_msi/*.msi" | ForEach-Object {
+            & $signtool sign /fd SHA256 /f cert.pfx /p $env:WINDOWS_CERT_PASSWORD $_.FullName
+          }
           Remove-Item cert.pfx -Force
       - name: Upload Universal MSIXBundle to Microsoft Store Submission API
         if: inputs.deploy_ms_store == true || startsWith(github.ref, 'refs/tags/v')
@@ -291,6 +366,10 @@ jobs:
         with:
           name: openmeerkat-windows-msixbundle
           path: apps/meerkat_app/dist/windows/openmeerkat-windows.msixbundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmeerkat-windows-enterprise-msi-kit
+          path: apps/meerkat_app/dist/windows/enterprise_msi/**
 
 
   apple-store-apps:

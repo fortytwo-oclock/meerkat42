@@ -6,11 +6,9 @@ import (
 	"log"
 	"math"
 	"os"
-	"os/signal"
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"control-plane/pkg/diagnostics"
@@ -123,6 +121,23 @@ func buildCommandHandler(proxmoxClient *proxmox.Client, dockerClient *dockerctl.
 	}
 }
 
+func normalizeHubWSURL(raw string) string {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return "ws://localhost:8080/api/v1/agent/stream"
+	}
+	lower := strings.ToLower(u)
+	if strings.HasPrefix(lower, "https://") {
+		u = "wss://" + u[len("https://"):]
+	} else if strings.HasPrefix(lower, "http://") {
+		u = "ws://" + u[len("http://"):]
+	}
+	if !strings.Contains(strings.ToLower(u), "/api/v1/agent/stream") {
+		u = strings.TrimRight(u, "/") + "/api/v1/agent/stream"
+	}
+	return u
+}
+
 func main() {
 	if len(os.Args) > 1 {
 		switch strings.ToLower(os.Args[1]) {
@@ -139,10 +154,12 @@ func main() {
 		}
 	}
 
-	log.Printf("=== Starting Meerkat42 Edge Agent (%s, %s/%s) ===",
+	applyPlatformConfigDefaults()
+
+	log.Printf("=== Starting OpenMeerkat Edge Agent (%s, %s/%s) ===",
 		telemetry.AgentVersion, telemetry.NormalizedPlatform(), runtime.GOARCH)
 
-	hubURL := getEnv("HUB_URL", "ws://localhost:8080/api/v1/agent/stream")
+	hubURL := normalizeHubWSURL(getEnv("HUB_URL", "ws://localhost:8080/api/v1/agent/stream"))
 	nodeID := getEnv("NODE_ID", "")
 	if nodeID == "" {
 		host, err := os.Hostname()
@@ -194,19 +211,12 @@ func main() {
 
 	client := tunnel.NewClient(cfg, collector)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-
-	go func() {
-		<-sigCh
-		log.Println("[Agent] Interrupt received, graceful shutdown initiated...")
-		cancel()
-		client.Stop()
-	}()
-
-	client.Start(ctx)
+	runWithLifecycle(func(ctx context.Context) {
+		go func() {
+			<-ctx.Done()
+			client.Stop()
+		}()
+		client.Start(ctx)
+	})
 	log.Println("[Agent] Process exited cleanly.")
 }

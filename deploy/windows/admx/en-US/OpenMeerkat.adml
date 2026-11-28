@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           revision="1.0"
+                           schemaVersion="1.0"
+                           xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>OpenMeerkat Enterprise Policies</displayName>
+  <description>Configure OpenMeerkat Desktop App and Edge Monitoring Agent via Active Directory Group Policy or Microsoft Intune.</description>
+  <resources>
+    <stringTable>
+      <string id="OpenMeerkatCategory">OpenMeerkat (42 O'Clock Studios)</string>
+      <string id="HubURLPolicy">OpenMeerkat Hub Server URL</string>
+      <string id="HubURLPolicy_Help">Sets the OpenMeerkat Hub URL (e.g. https://app.openmeerkat.com or https://hub.company.internal) for both the Desktop App and the 24/7 Edge Agent service.</string>
+      <string id="EnrollTokenPolicy">Device Enrollment / Agent Token</string>
+      <string id="EnrollTokenPolicy_Help">Sets the workspace enrollment token used to automatically attach Windows devices to your OpenMeerkat fleet without user interaction.</string>
+      <string id="ClientGroupPolicy">Client Group / Room Name</string>
+      <string id="ClientGroupPolicy_Help">Assigns enrolled Windows machines into a default Room or Client Group (e.g. HQ-Workstations, Finance, Production-Servers).</string>
+      <string id="OperatorTokenPolicy">Optional Operator Token (Desktop App)</string>
+      <string id="OperatorTokenPolicy_Help">Optional read-only or operator API token pre-configured for the OpenMeerkat Desktop App.</string>
+      <string id="LockServerPolicy">Lock Hub Server Configuration</string>
+      <string id="LockServerPolicy_Help">When enabled, prevents standard Windows users from editing the Hub URL, changing the enrollment token, or detaching the device in the OpenMeerkat Desktop App.</string>
+      <string id="PushIntervalPolicy">Agent Telemetry Push Interval (seconds)</string>
+      <string id="PushIntervalPolicy_Help">Controls how often the OpenMeerkat Edge Agent service sends telemetry updates to the Hub (default: 10 seconds; range: 5-3600).</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="HubURLPolicy">
+        <textBox refId="HubURLInput">
+          <label>Hub URL (https://app.openmeerkat.com):</label>
+        </textBox>
+      </presentation>
+      <presentation id="EnrollTokenPolicy">
+        <textBox refId="EnrollTokenInput">
+          <label>Enrollment Token:</label>
+        </textBox>
+      </presentation>
+      <presentation id="ClientGroupPolicy">
+        <textBox refId="ClientGroupInput">
+          <label>Room / Client Group:</label>
+        </textBox>
+      </presentation>
+      <presentation id="OperatorTokenPolicy">
+        <textBox refId="OperatorTokenInput">
+          <label>Operator Token:</label>
+        </textBox>
+      </presentation>
+      <presentation id="PushIntervalPolicy">
+        <decimalTextBox refId="PushIntervalInput" defaultValue="10">Seconds:</decimalTextBox>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

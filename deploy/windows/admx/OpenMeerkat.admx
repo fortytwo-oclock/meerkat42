@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   revision="1.0"
+                   schemaVersion="1.0"
+                   xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="openmeerkat" namespace="FortyTwoOClock.Policies.OpenMeerkat" />
+    <using prefix="windows" namespace="Microsoft.Policies.Windows" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <categories>
+    <category name="OpenMeerkatCategory" displayName="$(string.OpenMeerkatCategory)" />
+  </categories>
+  <policies>
+    <policy name="HubURLPolicy"
+            class="Machine"
+            displayName="$(string.HubURLPolicy)"
+            explainText="$(string.HubURLPolicy_Help)"
+            presentation="$(presentation.HubURLPolicy)"
+            key="SOFTWARE\Policies\Meerkat42">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements>
+        <text id="HubURLInput" valueName="HubURL" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="EnrollTokenPolicy"
+            class="Machine"
+            displayName="$(string.EnrollTokenPolicy)"
+            explainText="$(string.EnrollTokenPolicy_Help)"
+            presentation="$(presentation.EnrollTokenPolicy)"
+            key="SOFTWARE\Policies\Meerkat42">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements>
+        <text id="EnrollTokenInput" valueName="EnrollToken" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="ClientGroupPolicy"
+            class="Machine"
+            displayName="$(string.ClientGroupPolicy)"
+            explainText="$(string.ClientGroupPolicy_Help)"
+            presentation="$(presentation.ClientGroupPolicy)"
+            key="SOFTWARE\Policies\Meerkat42">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements>
+        <text id="ClientGroupInput" valueName="ClientGroup" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="OperatorTokenPolicy"
+            class="Machine"
+            displayName="$(string.OperatorTokenPolicy)"
+            explainText="$(string.OperatorTokenPolicy_Help)"
+            presentation="$(presentation.OperatorTokenPolicy)"
+            key="SOFTWARE\Policies\Meerkat42">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements>
+        <text id="OperatorTokenInput" valueName="OperatorToken" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="LockServerPolicy"
+            class="Machine"
+            displayName="$(string.LockServerPolicy)"
+            explainText="$(string.LockServerPolicy_Help)"
+            key="SOFTWARE\Policies\Meerkat42"
+            valueName="LockServer">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+
+    <policy name="PushIntervalPolicy"
+            class="Machine"
+            displayName="$(string.PushIntervalPolicy)"
+            explainText="$(string.PushIntervalPolicy_Help)"
+            presentation="$(presentation.PushIntervalPolicy)"
+            key="SOFTWARE\Policies\Meerkat42">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements>
+        <decimal id="PushIntervalInput" valueName="PushIntervalSec" minValue="5" maxValue="3600" />
+      </elements>
+    </policy>
+  </policies>
+</policyDefinitions>
