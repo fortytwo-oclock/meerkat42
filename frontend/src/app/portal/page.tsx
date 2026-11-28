@@ -11,13 +11,36 @@ import { api, type Group } from "@/lib/api";
 
 type PortalData = Awaited<ReturnType<typeof api.portalSummary>>;
 
-const PLAN_LABELS: Record<string, { title: string; price: string; blurb: string }> = {
-  home: { title: "Home Cloud", price: "$5 / mo", blurb: "Up to 10 devices · home servers & family PCs" },
-  power: { title: "Power User", price: "$12 / mo", blurb: "Up to 30 devices · homelabs & studios" },
-  team: { title: "Team / MSP", price: "$29 / mo", blurb: "Up to 100 devices · team RBAC & alerts" },
+const PLAN_LABELS: Record<
+  string,
+  { title: string; monthly: string; yearly: string; yearlyMonthly: string; blurb: string }
+> = {
+  home: {
+    title: "Home Cloud",
+    monthly: "$5 / mo",
+    yearly: "$50 / yr",
+    yearlyMonthly: "$4.17/mo effective",
+    blurb: "Up to 10 devices · home servers & family PCs",
+  },
+  power: {
+    title: "Power User",
+    monthly: "$12 / mo",
+    yearly: "$120 / yr",
+    yearlyMonthly: "$10/mo effective",
+    blurb: "Up to 30 devices · homelabs & studios",
+  },
+  team: {
+    title: "Team / MSP",
+    monthly: "$29 / mo",
+    yearly: "$290 / yr",
+    yearlyMonthly: "$24.17/mo effective",
+    blurb: "Up to 100 devices · team RBAC & alerts",
+  },
   enterprise: {
     title: "Enterprise",
-    price: "$99 / mo",
+    monthly: "$99 / mo",
+    yearly: "$990 / yr",
+    yearlyMonthly: "$82.50/mo effective",
     blurb: "Unlimited devices · SSO, Geofencing, SIEM & White-label",
   },
 };
@@ -27,6 +50,7 @@ export default function PortalPage() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
+  const [interval, setInterval] = useState<"month" | "year">("month");
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
   const [billingErr, setBillingErr] = useState<string | null>(null);
   const [billingMsg, setBillingMsg] = useState<string | null>(null);
@@ -51,18 +75,19 @@ export default function PortalPage() {
     setBillingErr(null);
     setBillingMsg(null);
     try {
-      const res = await api.createBillingCheckout(productId);
+      const res = await api.createBillingCheckout(productId, undefined, interval);
       if (res.url) {
         window.location.href = res.url;
         return;
       }
+      const cadence = (res.interval ?? interval) === "year" ? "yearly" : "monthly";
       if (res.upgraded) {
         setBillingMsg(
-          `Switched your existing Stripe subscription to ${res.tier ?? "the new plan"} with automatic proration (no duplicate subscription created).`,
+          `Switched your existing Stripe subscription to ${res.tier ?? "the new plan"} (${cadence}) with automatic proration — no duplicate subscription created.`,
         );
         await load();
       } else if (res.already_active) {
-        setBillingMsg("That plan is already active on your subscription.");
+        setBillingMsg(`That ${cadence} plan is already active on your Stripe subscription.`);
       }
     } catch (e) {
       setBillingErr(e instanceof Error ? e.message : "Unable to update Stripe subscription.");
@@ -91,6 +116,7 @@ export default function PortalPage() {
     );
   }
 
+  const anyAnnual = data.billing.plans.some((p) => p.annual_available);
   const quotaPct = data.license.is_unlimited
     ? 0
     : Math.min(
@@ -223,14 +249,46 @@ export default function PortalPage() {
 
       {data.billing.stripe_configured && data.billing.plans.length > 0 && (
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CreditCard className="h-4 w-4" />
-              Managed Cloud Plans &amp; Device Scaling
-            </CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Upgrade anytime as you add more servers, desktops, or mobile devices. Powered by Stripe.
-            </p>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <CreditCard className="h-4 w-4" />
+                Managed Cloud Plans &amp; Device Scaling
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Switch plans or move to yearly billing anytime with automatic Stripe proration.
+              </p>
+            </div>
+
+            {anyAnnual && (
+              <div className="inline-flex items-center rounded-md border bg-muted/40 p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setInterval("month")}
+                  className={`rounded px-3 py-1 font-medium transition-colors ${
+                    interval === "month"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInterval("year")}
+                  className={`inline-flex items-center gap-1.5 rounded px-3 py-1 font-medium transition-colors ${
+                    interval === "year"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Yearly
+                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                    2 mo free
+                  </Badge>
+                </button>
+              </div>
+            )}
           </CardHeader>
           <CardContent className="space-y-3">
             {billingMsg && (
@@ -247,41 +305,61 @@ export default function PortalPage() {
               {data.billing.plans.map((plan) => {
                 const meta = PLAN_LABELS[plan.tier] ?? {
                   title: plan.tier,
-                  price: "Custom",
+                  monthly: "Custom",
+                  yearly: "Custom",
+                  yearlyMonthly: "",
                   blurb: `Up to ${plan.max_nodes} devices`,
                 };
-                const isCurrent = data.license.active_tier === plan.tier;
+                const isCurrentTier = data.license.active_tier === plan.tier;
+                const showingYearly = interval === "year" && plan.annual_available;
+                const buttonLabel =
+                  busyPlan === plan.product_id
+                    ? data.billing.has_subscription
+                      ? "Switching…"
+                      : "Redirecting…"
+                    : isCurrentTier
+                      ? data.billing.has_subscription
+                        ? showingYearly
+                          ? "Switch to Yearly"
+                          : "Switch to Monthly"
+                        : "Active Plan"
+                      : data.billing.has_subscription
+                        ? `Switch to ${meta.title}${showingYearly ? " (Yearly)" : ""}`
+                        : `Start ${meta.title}${showingYearly ? " Yearly" : ""}`;
+
                 return (
                   <div
                     key={plan.product_id}
                     className={`flex flex-col justify-between rounded-lg border p-4 ${
-                      isCurrent ? "border-primary bg-primary/5" : "bg-background"
+                      isCurrentTier ? "border-primary bg-primary/5" : "bg-background"
                     }`}
                   >
                     <div className="space-y-1">
                       <div className="flex items-center justify-between">
                         <span className="text-sm font-semibold">{meta.title}</span>
-                        {isCurrent && <Badge>Current</Badge>}
+                        {isCurrentTier && <Badge>Current Tier</Badge>}
                       </div>
-                      <p className="text-lg font-bold">{meta.price}</p>
+                      <p className="text-lg font-bold">
+                        {showingYearly ? meta.yearly : meta.monthly}
+                      </p>
+                      {showingYearly && meta.yearlyMonthly && (
+                        <p className="text-[11px] font-medium text-emerald-400">
+                          {meta.yearlyMonthly} · save 2 months
+                        </p>
+                      )}
                       <p className="text-xs text-muted-foreground">{meta.blurb}</p>
                     </div>
                     <Button
                       size="sm"
-                      variant={isCurrent ? "outline" : "default"}
+                      variant={isCurrentTier ? "outline" : "default"}
                       className="mt-4 w-full"
-                      disabled={isCurrent || busyPlan !== null}
+                      disabled={
+                        busyPlan !== null ||
+                        (isCurrentTier && !data.billing.has_subscription)
+                      }
                       onClick={() => void startCheckout(plan.product_id)}
                     >
-                      {isCurrent
-                        ? "Active Plan"
-                        : busyPlan === plan.product_id
-                          ? data.billing.has_subscription
-                            ? "Switching…"
-                            : "Redirecting…"
-                          : data.billing.has_subscription
-                            ? `Switch to ${meta.title}`
-                            : `Upgrade to ${meta.title}`}
+                      {buttonLabel}
                     </Button>
                   </div>
                 );

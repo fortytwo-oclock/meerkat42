@@ -325,6 +325,7 @@ async def portal_summary(
     ).scalar_one()
 
     subscription = await billing_repo.get_subscription_for_tenant(session, tenant_id)
+    tier_order = {"home": 0, "power": 1, "team": 2, "enterprise": 3}
     plans = []
     for product_id, plan in settings.stripe_product_plans.items():
         if not isinstance(plan, dict) or not plan.get("price_id"):
@@ -335,8 +336,10 @@ async def portal_summary(
                 "tier": plan.get("tier"),
                 "max_nodes": plan.get("max_nodes"),
                 "features": plan.get("features", []),
+                "annual_available": bool(plan.get("annual_price_id")),
             }
         )
+    plans.sort(key=lambda p: tier_order.get(str(p.get("tier") or ""), 99))
 
     return {
         "principal": {

@@ -155,24 +155,30 @@ class BillingUpgradeProrationTest(unittest.TestCase):
         settings.background_workers_enabled = False
         settings.stripe_secret_key = "sk_test_mock"
         settings.stripe_product_plans_json = (
-            '{"prod_home":{"price_id":"price_home","tier":"home","max_nodes":10,"features":["alerts"]},'
-            '"prod_team":{"price_id":"price_team","tier":"team","max_nodes":100,"features":["alerts"]}}'
+            '{"prod_home":{"price_id":"price_home_m","annual_price_id":"price_home_y","tier":"home","max_nodes":10,"features":["alerts"]},'
+            '"prod_team":{"price_id":"price_team_m","annual_price_id":"price_team_y","tier":"team","max_nodes":100,"features":["alerts"]}}'
         )
 
         recorded: list[tuple[str, str, str]] = []
+        current_price = {"id": "price_home_m"}
 
         def handler(request: httpx.Request) -> httpx.Response:
-            recorded.append((request.method, request.url.path, request.content.decode()))
+            body_txt = request.content.decode()
+            recorded.append((request.method, request.url.path, body_txt))
             if request.method == "GET" and request.url.path.endswith("/subscriptions/sub_active_1"):
                 return httpx.Response(
                     200,
                     json={
                         "id": "sub_active_1",
                         "status": "active",
-                        "items": {"data": [{"id": "si_item_1", "price": {"id": "price_home"}}]},
+                        "items": {"data": [{"id": "si_item_1", "price": {"id": current_price["id"]}}]},
                     },
                 )
             if request.method == "POST" and request.url.path.endswith("/subscriptions/sub_active_1"):
+                if "price_team_y" in body_txt:
+                    current_price["id"] = "price_team_y"
+                elif "price_home_y" in body_txt:
+                    current_price["id"] = "price_home_y"
                 return httpx.Response(
                     200,
                     json={"id": "sub_active_1", "status": "active"},
@@ -206,7 +212,6 @@ class BillingUpgradeProrationTest(unittest.TestCase):
                                 cancel_at_period_end=False,
                                 event_created=100,
                             )
-                            # Stale cancellation from an older superseded sub must be ignored
                             _, applied = await billing_repo.upsert_subscription(
                                 session,
                                 tenant_id=tenant_id,
@@ -223,24 +228,46 @@ class BillingUpgradeProrationTest(unittest.TestCase):
 
                     self.assertFalse(asyncio.run(_seed_and_check_stale()))
 
-                    # Calling checkout while active switches plan in-place without Checkout Session
+                    # 1. Switch same tier from Monthly -> Yearly in-place
+                    up_yr = client.post(
+                        "/api/v1/billing/checkout",
+                        json={"product_id": "prod_home", "interval": "year"},
+                        headers=headers,
+                    )
+                    self.assertEqual(up_yr.status_code, 200, up_yr.text)
+                    self.assertTrue(up_yr.json()["upgraded"])
+                    self.assertEqual(up_yr.json()["interval"], "year")
+
+                    # 2. Switch to Team Yearly in-place without duplicate Checkout Session
                     up = client.post(
                         "/api/v1/billing/checkout",
-                        json={"product_id": "prod_team"},
+                        json={"product_id": "prod_team", "interval": "year"},
                         headers=headers,
                     )
                     self.assertEqual(up.status_code, 200, up.text)
                     self.assertTrue(up.json()["upgraded"])
                     self.assertIsNone(up.json()["url"])
                     self.assertEqual(up.json()["tier"], "team")
+                    self.assertEqual(up.json()["interval"], "year")
                     self.assertFalse(
                         any("checkout/sessions" in path for _, path, _ in recorded),
                         "Must NOT create a duplicate Checkout Session when an active subscription exists",
                     )
                     post_bodies = [body for m, path, body in recorded if m == "POST" and "sub_active_1" in path]
-                    self.assertEqual(len(post_bodies), 1)
-                    self.assertIn("price_team", post_bodies[0])
-                    self.assertIn("create_prorations", post_bodies[0])
+                    self.assertEqual(len(post_bodies), 2)
+                    self.assertIn("price_home_y", post_bodies[0])
+                    self.assertIn("price_team_y", post_bodies[1])
+                    self.assertIn("create_prorations", post_bodies[1])
+
+                    # 3. Re-requesting the exact active Team Yearly returns already_active
+                    same = client.post(
+                        "/api/v1/billing/checkout",
+                        json={"product_id": "prod_team", "interval": "year"},
+                        headers=headers,
+                    )
+                    self.assertEqual(same.status_code, 200)
+                    self.assertTrue(same.json()["already_active"])
+                    self.assertFalse(same.json()["upgraded"])
         finally:
             app.dependency_overrides.pop(get_stripe_gateway, None)
             (

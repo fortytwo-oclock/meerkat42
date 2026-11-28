@@ -25,6 +25,24 @@ router = APIRouter()
 class CheckoutRequest(BaseModel):
     product_id: str
     customer_email: str | None = None
+    interval: str = "month"  # "month" | "year"
+
+
+def _resolve_price_id(plan: dict, interval: str) -> tuple[str, str]:
+    normalized = (interval or "month").strip().lower()
+    if normalized in {"year", "yearly", "annual"}:
+        price_id = plan.get("annual_price_id")
+        if not price_id:
+            raise HTTPException(
+                status_code=404, detail="Yearly billing is not configured for this plan"
+            )
+        return str(price_id), "year"
+    if normalized not in {"month", "monthly"}:
+        raise HTTPException(status_code=422, detail="interval must be 'month' or 'year'")
+    price_id = plan.get("price_id")
+    if not price_id:
+        raise HTTPException(status_code=404, detail="Billing plan not found")
+    return str(price_id), "month"
 
 
 def _idempotency_key(value: str | None) -> str:
@@ -146,6 +164,7 @@ async def billing_plans(
                 "tier": plan.get("tier"),
                 "max_nodes": plan.get("max_nodes"),
                 "features": plan.get("features", []),
+                "annual_available": bool(plan.get("annual_price_id")),
             }
         )
     return {"plans": plans}
@@ -162,8 +181,9 @@ async def create_checkout(
 ) -> dict:
     settings = get_settings()
     plan = settings.stripe_product_plans.get(req.product_id)
-    if not isinstance(plan, dict) or not plan.get("price_id"):
+    if not isinstance(plan, dict):
         raise HTTPException(status_code=404, detail="Billing plan not found")
+    target_price_id, billing_interval = _resolve_price_id(plan, req.interval)
     tenant = await session.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status_code=404, detail="Tenant not found")
@@ -184,44 +204,47 @@ async def create_checkout(
     idem = _idempotency_key(idempotency_key)
 
     # If the tenant already has an active Stripe subscription, switch its plan
-    # in-place with automatic proration instead of creating a duplicate subscription.
+    # and/or billing interval (monthly <-> yearly) in-place with automatic proration.
     if (
         subscription is not None
         and subscription.status in {"active", "trialing"}
         and subscription.stripe_subscription_id
     ):
-        if subscription.stripe_product_id == req.product_id:
-            return {
-                "url": None,
-                "upgraded": False,
-                "already_active": True,
-                "tier": plan.get("tier"),
-                "subscription_id": subscription.stripe_subscription_id,
-            }
         try:
             live_sub = await stripe.get_subscription(subscription.stripe_subscription_id)
             live_status = str(live_sub.get("status", ""))
             items = ((live_sub.get("items") or {}).get("data") or [])
+            current_price_id = (
+                str(((items[0].get("price") or {}).get("id")) or "") if items else ""
+            )
             if live_status in {"active", "trialing"} and items and items[0].get("id"):
+                if current_price_id == target_price_id:
+                    return {
+                        "url": None,
+                        "upgraded": False,
+                        "already_active": True,
+                        "tier": plan.get("tier"),
+                        "interval": billing_interval,
+                        "subscription_id": subscription.stripe_subscription_id,
+                    }
                 updated_sub = await stripe.update_subscription_price(
                     subscription_id=subscription.stripe_subscription_id,
                     item_id=str(items[0]["id"]),
-                    price_id=str(plan["price_id"]),
+                    price_id=target_price_id,
                     idempotency_key=idem,
                     proration_behavior="create_prorations",
                 )
                 subscription.stripe_product_id = req.product_id
                 subscription.status = str(updated_sub.get("status") or live_status)
                 subscription.cancel_at_period_end = False
-                # Immediately update the tenant's active license if signing key is configured;
-                # Stripe's customer.subscription.updated webhook will also reconcile idempotently.
                 if settings.license_signing_private_key:
                     from datetime import timedelta
                     from hub.billing.issuer import issue_license
                     from hub.repositories import licenses as license_repo
 
+                    fallback_days = 366 if billing_interval == "year" else 31
                     period_end = subscription.current_period_end or (
-                        datetime.now(timezone.utc) + timedelta(days=31)
+                        datetime.now(timezone.utc) + timedelta(days=fallback_days)
                     )
                     token, claims = issue_license(
                         settings.license_signing_private_key,
@@ -240,16 +263,16 @@ async def create_checkout(
                     "upgraded": True,
                     "already_active": False,
                     "tier": plan.get("tier"),
+                    "interval": billing_interval,
                     "subscription_id": subscription.stripe_subscription_id,
                 }
         except StripeAPIError as exc:
             if exc.status_code not in {400, 404}:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
-            # Existing subscription is no longer active on Stripe; fall through to fresh checkout.
 
     try:
         stripe_session = await stripe.create_checkout_session(
-            price_id=str(plan["price_id"]),
+            price_id=target_price_id,
             tenant_id=tenant.id,
             tenant_slug=tenant.slug,
             customer_name=tenant.name,
@@ -264,7 +287,7 @@ async def create_checkout(
     url = stripe_session.get("url")
     if not isinstance(url, str) or not url.startswith("https://checkout.stripe.com/"):
         raise HTTPException(status_code=502, detail="Stripe returned an invalid Checkout URL")
-    return {"url": url, "upgraded": False}
+    return {"url": url, "upgraded": False, "interval": billing_interval}
 
 
 @router.post("/billing/portal")

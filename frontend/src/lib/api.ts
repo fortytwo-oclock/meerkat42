@@ -637,20 +637,26 @@ export const api = {
           tier: string;
           max_nodes: number;
           features: string[];
+          annual_available?: boolean;
         }[];
       };
     }>(`/api/v1/auth/portal`),
 
-  createBillingCheckout: (product_id: string, customer_email?: string) =>
+  createBillingCheckout: (
+    product_id: string,
+    customer_email?: string,
+    interval: "month" | "year" = "month",
+  ) =>
     j<{
       url?: string | null;
       upgraded?: boolean;
       already_active?: boolean;
       tier?: string;
+      interval?: "month" | "year";
       subscription_id?: string;
     }>(`/api/v1/billing/checkout`, {
       method: "POST",
-      body: JSON.stringify({ product_id, customer_email }),
+      body: JSON.stringify({ product_id, customer_email, interval }),
     }),
 };
 
