@@ -107,6 +107,12 @@ export default function DashboardPage() {
             Add device
           </Button>
           <Link
+            href="/portal"
+            className="inline-flex h-9 items-center rounded-md border border-input px-4 text-sm font-medium hover:bg-muted"
+          >
+            Plans &amp; Portal
+          </Link>
+          <Link
             href="/settings"
             className="inline-flex h-9 items-center rounded-md border border-input px-4 text-sm font-medium hover:bg-muted"
           >

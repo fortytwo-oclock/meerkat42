@@ -189,6 +189,7 @@ export interface BillingPlan {
   tier: string;
   max_nodes: number;
   features: string[];
+  annual_available?: boolean;
 }
 
 export interface IssuedBillingLicense {
