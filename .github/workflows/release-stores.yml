@@ -141,11 +141,21 @@ jobs:
         working-directory: apps/meerkat_app
     steps:
       - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - name: Setup Flutter (x64)
+        if: matrix.arch == 'x64'
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Setup Flutter (native Windows ARM64)
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          $flutterDir = Join-Path $env:RUNNER_TEMP "flutter"
+          git clone --depth 1 --branch "${{ env.FLUTTER_VERSION }}" https://github.com/flutter/flutter.git $flutterDir
+          "$flutterDir\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$flutterDir\bin\flutter.bat" --version
       - run: flutter pub get
       - run: flutter build windows --release
       - name: Package ${{ matrix.arch }} MSIX
