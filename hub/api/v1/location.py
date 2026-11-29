@@ -525,8 +525,22 @@ async def mobile_agent_checkin(
     telemetry["metrics"] = metrics
     node.last_telemetry = telemetry
 
+    from sqlalchemy import select
+    from hub.models import CircleCheckinEvent, CircleMember
+
+    circle_member = (
+        await session.execute(
+            select(CircleMember).where(CircleMember.node_id == node.node_id).limit(1)
+        )
+    ).scalar_one_or_none()
+
+    prev_loc = dict(node.last_location) if isinstance(node.last_location, dict) else None
+    prev_zone = prev_loc.get("zone") if prev_loc else None
+
     zone_name: str | None = None
-    if req.location is not None:
+    driving_alert: dict | None = None
+    sharing_paused = bool(circle_member is not None and not circle_member.sharing_enabled)
+    if req.location is not None and not sharing_paused:
         raw_loc = {
             "lat": float(req.location.lat),
             "lon": float(req.location.lon),
@@ -544,11 +558,78 @@ async def mobile_agent_checkin(
                 zone_name = inside_places[0]
                 loc = {**loc, "zone": zone_name}
                 node.last_location = loc
+            if circle_member is not None and circle_member.teen_driver_enabled:
+                from hub.services.driving_safety import evaluate_teen_driving
+
+                driving_alert = await evaluate_teen_driving(
+                    session,
+                    member=circle_member,
+                    tenant_id=identity.tenant_id,
+                    node=node,
+                    loc=loc,
+                    prev_loc=prev_loc,
+                )
+                node.last_location = loc
             nodes_repo.append_location_breadcrumb(
                 node,
                 loc,
                 battery_pct=req.battery_pct,
             )
+            if circle_member is not None:
+                circle_member.last_checkin_at = datetime.now(timezone.utc)
+                if zone_name and zone_name != prev_zone:
+                    session.add(
+                        CircleCheckinEvent(
+                            circle_id=circle_member.circle_id,
+                            member_id=circle_member.id,
+                            kind="place_enter",
+                            message=f"{circle_member.display_name} arrived at {zone_name}",
+                            lat=loc["lat"],
+                            lon=loc["lon"],
+                            place_name=zone_name,
+                        )
+                    )
+                elif prev_zone and not zone_name:
+                    session.add(
+                        CircleCheckinEvent(
+                            circle_id=circle_member.circle_id,
+                            member_id=circle_member.id,
+                            kind="place_exit",
+                            message=f"{circle_member.display_name} left {prev_zone}",
+                            lat=loc["lat"],
+                            lon=loc["lon"],
+                            place_name=prev_zone,
+                        )
+                    )
+                    from hub.services.family_care import evaluate_night_wandering
+
+                    await evaluate_night_wandering(
+                        session,
+                        member=circle_member,
+                        tenant_id=identity.tenant_id,
+                        node=node,
+                        prev_zone=prev_zone,
+                        zone_name=zone_name,
+                        loc=loc,
+                    )
+    elif circle_member is not None and not sharing_paused:
+        circle_member.last_checkin_at = datetime.now(timezone.utc)
+
+    battery_alert: dict | None = None
+    if circle_member is not None and not sharing_paused:
+        from hub.services.family_care import evaluate_low_battery, mark_wellness_ok
+
+        mark_wellness_ok(circle_member)
+        battery_alert = await evaluate_low_battery(
+            session,
+            member=circle_member,
+            tenant_id=identity.tenant_id,
+            node=node,
+            battery_pct=req.battery_pct,
+            charging=req.charging,
+            zone_name=zone_name or prev_zone,
+            loc=node.last_location if isinstance(node.last_location, dict) else None,
+        )
 
     await session.commit()
 
@@ -566,6 +647,9 @@ async def mobile_agent_checkin(
         "node_id": node.node_id,
         "status": "online",
         "zone": zone_name,
+        "sharing_paused": sharing_paused,
+        "driving_alert": driving_alert,
+        "battery_alert": battery_alert,
         "checked_in_at": now_iso,
     }
 

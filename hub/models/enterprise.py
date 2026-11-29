@@ -49,6 +49,7 @@ class GeofenceZone(Base):
     radius_m: Mapped[float] = mapped_column(default=250.0)
     alert_on_exit: Mapped[bool] = mapped_column(default=True)
     alert_on_enter: Mapped[bool] = mapped_column(default=False)
+    max_speed_mph: Mapped[Optional[float]] = mapped_column(default=None)
     severity: Mapped[str] = mapped_column(String(16), default="WARNING")
     enabled: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = created_at_col()

@@ -1,0 +1,11 @@
+<settings>
+    <setting propertyKey="@Properties.pairCode" title="@Strings.PairCodeTitle">
+        <settingConfig type="alphaNumeric" maxLength="6"/>
+    </setting>
+    <setting propertyKey="@Properties.hubUrl" title="@Strings.HubUrlTitle">
+        <settingConfig type="url"/>
+    </setting>
+    <setting propertyKey="@Properties.watchToken" title="@Strings.WatchTokenTitle">
+        <settingConfig type="alphaNumeric"/>
+    </setting>
+</settings>

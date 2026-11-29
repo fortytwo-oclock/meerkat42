@@ -137,6 +137,13 @@ class Settings(BaseSettings):
     # maps "<slug>.openmeerkat.com" to Tenant.slug). Empty = single-host mode.
     cloud_base_domain: str = ""
     cloud_primary_url: str = "https://app.openmeerkat.com"
+    circle_app_url: str = "https://circle.openmeerkat.com"
+    stripe_family_circle_product_id: str = ""
+    stripe_family_circle_monthly_price_id: str = ""
+    stripe_family_circle_yearly_price_id: str = ""
+    stripe_extended_circle_product_id: str = ""
+    stripe_extended_circle_monthly_price_id: str = ""
+    stripe_extended_circle_yearly_price_id: str = ""
     cloud_reserved_subdomains: str = "www,api,app,docs,status,mail,cdn,admin,default,clerk,accounts,clkmail"
     edge_ingest_url: str = "https://ingest.openmeerkat.com"
     edge_admin_secret: str = ""
@@ -203,7 +210,40 @@ class Settings(BaseSettings):
             raise ValueError("STRIPE_PRODUCT_PLANS_JSON must be valid JSON") from exc
         if not isinstance(value, dict):
             raise ValueError("STRIPE_PRODUCT_PLANS_JSON must be a JSON object")
-        return value
+        plans = dict(value)
+        if self.stripe_family_circle_product_id and self.stripe_family_circle_monthly_price_id:
+            plans.setdefault(
+                self.stripe_family_circle_product_id,
+                {
+                    "tier": "family_circle",
+                    "max_nodes": 6,
+                    "max_members": 6,
+                    "features": ["circles", "geofencing", "location_history", "push"],
+                    "price_id": self.stripe_family_circle_monthly_price_id,
+                    **(
+                        {"annual_price_id": self.stripe_family_circle_yearly_price_id}
+                        if self.stripe_family_circle_yearly_price_id
+                        else {}
+                    ),
+                },
+            )
+        if self.stripe_extended_circle_product_id and self.stripe_extended_circle_monthly_price_id:
+            plans.setdefault(
+                self.stripe_extended_circle_product_id,
+                {
+                    "tier": "extended_circle",
+                    "max_nodes": 15,
+                    "max_members": 15,
+                    "features": ["circles", "geofencing", "location_history", "push", "multi_circle"],
+                    "price_id": self.stripe_extended_circle_monthly_price_id,
+                    **(
+                        {"annual_price_id": self.stripe_extended_circle_yearly_price_id}
+                        if self.stripe_extended_circle_yearly_price_id
+                        else {}
+                    ),
+                },
+            )
+        return plans
 
 
 @lru_cache

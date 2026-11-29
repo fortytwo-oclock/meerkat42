@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
+    <iq:application
+        entry="MeerkatCircleApp"
+        id="8e4b62c1a03f4d9e9b71c42a8f01d42e"
+        launcherIcon="@Drawables.LauncherIcon"
+        minApiLevel="4.0.0"
+        name="@Strings.AppName"
+        type="watch-app"
+        version="1.0.0">
+        <iq:products>
+            <iq:product id="fr945lte"/>
+            <iq:product id="fr965"/>
+            <iq:product id="fr265"/>
+            <iq:product id="fenix7"/>
+            <iq:product id="fenix847mm"/>
+            <iq:product id="epix2"/>
+            <iq:product id="venu3"/>
+        </iq:products>
+        <iq:permissions>
+            <iq:uses-permission id="Communications"/>
+            <iq:uses-permission id="Positioning"/>
+            <iq:uses-permission id="Sensor"/>
+        </iq:permissions>
+        <iq:languages>
+            <iq:language>eng</iq:language>
+        </iq:languages>
+    </iq:application>
+</iq:manifest>

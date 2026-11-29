@@ -1,0 +1,41 @@
+{
+  "name": "meerkat-circle-web",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "sync-maplibre-worker": "cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs public/maplibre-gl-worker.js",
+    "predev": "npm run sync-maplibre-worker",
+    "prebuild": "npm run sync-maplibre-worker",
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "start": "next start -p 3001",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@clerk/nextjs": "^7.10.10",
+    "@clerk/ui": "^1.46.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.417.0",
+    "maplibre-gl": "^6.20.0",
+    "next": "15.5.24",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tailwind-merge": "^2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.14.13",
+    "@types/react": "18.3.3",
+    "@types/react-dom": "18.3.0",
+    "autoprefixer": "10.4.19",
+    "eslint": "8.57.0",
+    "eslint-config-next": "15.5.24",
+    "postcss": "8.5.23",
+    "tailwindcss": "3.4.7",
+    "typescript": "5.5.4"
+  },
+  "overrides": {
+    "glob": "10.5.0",
+    "minimatch": "9.0.7",
+    "postcss": "8.5.23"
+  }
+}
