@@ -85,6 +85,9 @@ services:
       MESHCENTRAL_LOGIN_COOKIE_KEY: ${MESHCENTRAL_LOGIN_COOKIE_KEY:-}
       MESHCENTRAL_ADMIN_USER: ${MESHCENTRAL_ADMIN_USER:-omk_system}
       MESHCENTRAL_ADMIN_PASS: ${MESHCENTRAL_ADMIN_PASS:-}
+      AGENT_UPDATE_REPO: ${AGENT_UPDATE_REPO:-fortytwo-oclock/meerkat42}
+      AGENT_UPDATE_BASE_URL: ${AGENT_UPDATE_BASE_URL:-}
+      ACTION1_REFERRAL_URL: ${ACTION1_REFERRAL_URL:-https://www.action1.com/free-edition/}
       BILLING_SUCCESS_URL: https://${DOMAIN}/settings?checkout=success
       BILLING_CANCEL_URL: https://${DOMAIN}/settings?checkout=canceled
       BILLING_PORTAL_RETURN_URL: https://${DOMAIN}/settings
