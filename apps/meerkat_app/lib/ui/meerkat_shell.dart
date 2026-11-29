@@ -1770,7 +1770,9 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                     children: [
                       Expanded(
                         child: Text(
-                          'Plans & Upgrades ($storeLabel)',
+                          _tierRank(_activeTier) >= 4
+                              ? 'Plans & Subscription ($storeLabel)'
+                              : 'Plans & Upgrades ($storeLabel)',
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
@@ -1810,7 +1812,10 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                         ? '\$${plan.yearlyPriceUsd.toStringAsFixed(0)}/yr'
                         : '\$${plan.monthlyPriceUsd.toStringAsFixed(0)}/mo';
                     final priceLabel = storeProduct?.price ?? fallbackPrice;
-                    final isCurrent = _activeTier.toLowerCase() == plan.tier.toLowerCase();
+                    final isCurrent = _activeTier.trim().toLowerCase() ==
+                        plan.tier.trim().toLowerCase();
+                    final isIncluded = !isCurrent &&
+                        _tierRank(plan.tier) < _tierRank(_activeTier);
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
                       title: Text('${plan.title} · $priceLabel'),
@@ -1820,10 +1825,17 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                               label: Text('Current'),
                               visualDensity: VisualDensity.compact,
                             )
-                          : FilledButton.tonal(
-                              onPressed: _storeBusy ? null : () => _buyStorePlan(plan),
-                              child: const Text('Upgrade'),
-                            ),
+                          : isIncluded
+                              ? const Chip(
+                                  label: Text('Included'),
+                                  visualDensity: VisualDensity.compact,
+                                )
+                              : FilledButton.tonal(
+                                  onPressed: _storeBusy
+                                      ? null
+                                      : () => _buyStorePlan(plan),
+                                  child: const Text('Upgrade'),
+                                ),
                     );
                   }),
                 ],
@@ -1949,6 +1961,25 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
         ],
       ],
     );
+  }
+
+  int _tierRank(String tier) {
+    switch (tier.trim().toLowerCase()) {
+      case 'home':
+        return 1;
+      case 'power':
+      case 'pro':
+        return 2;
+      case 'team':
+      case 'msp':
+        return 3;
+      case 'enterprise':
+        return 4;
+      case 'dedicated':
+        return 5;
+      default:
+        return 0;
+    }
   }
 
   IconData _iconForDeviceClass(String deviceClass) {

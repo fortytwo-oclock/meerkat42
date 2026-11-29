@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AddDeviceModal } from "@/components/add-device-modal";
 import { api, type Group } from "@/lib/api";
-import { DEDICATED_BOX_DETAIL, getPlanDetail } from "@/lib/plans";
+import { DEDICATED_BOX_DETAIL, getPlanDetail, tierRank } from "@/lib/plans";
 
 type PortalData = Awaited<ReturnType<typeof api.portalSummary>>;
 type PortalTab = "overview" | "plans" | "edge";
@@ -278,7 +278,9 @@ export default function PortalPage() {
                   className="w-full justify-between"
                   onClick={() => setActiveTab("plans")}
                 >
-                  Compare Plans &amp; Upgrade
+                  {tierRank(data.license.active_tier) >= tierRank("enterprise")
+                    ? "View Plans & Billing"
+                    : "Compare Plans & Upgrade"}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
                 {data.billing.has_subscription && (
@@ -378,7 +380,10 @@ export default function PortalPage() {
                 <div className="grid gap-4 md:grid-cols-2">
                   {data.billing.plans.map((plan) => {
                     const meta = getPlanDetail(plan.tier, plan.max_nodes);
-                    const isCurrentTier = data.license.active_tier === plan.tier;
+                    const activeTier = data.license.active_tier;
+                    const isCurrentTier =
+                      activeTier.trim().toLowerCase() === plan.tier.trim().toLowerCase();
+                    const isLowerTier = !isCurrentTier && tierRank(plan.tier) < tierRank(activeTier);
                     const showingYearly = interval === "year" && plan.annual_available;
                     const buttonLabel =
                       busyPlan === plan.product_id
@@ -391,15 +396,21 @@ export default function PortalPage() {
                               ? "Switch to Yearly"
                               : "Switch to Monthly"
                             : "Active Plan"
-                          : data.billing.has_subscription
-                            ? `Switch to ${meta.title}${showingYearly ? " (Yearly)" : ""}`
-                            : `Start ${meta.title}${showingYearly ? " Yearly" : ""}`;
+                          : isLowerTier
+                            ? data.billing.has_subscription
+                              ? `Downgrade to ${meta.title}${showingYearly ? " (Yearly)" : ""}`
+                              : "Included in Your Plan"
+                            : `Upgrade to ${meta.title}${showingYearly ? " (Yearly)" : ""}`;
 
                     return (
                       <div
                         key={plan.product_id}
                         className={`flex flex-col justify-between rounded-lg border p-4 ${
-                          isCurrentTier ? "border-primary bg-primary/5" : "bg-background"
+                          isCurrentTier
+                            ? "border-primary bg-primary/5"
+                            : isLowerTier
+                              ? "bg-muted/20 opacity-85"
+                              : "bg-background"
                         }`}
                       >
                         <div className="space-y-3">
@@ -407,8 +418,11 @@ export default function PortalPage() {
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="text-base font-semibold">{meta.title}</span>
-                                {meta.badge && !isCurrentTier && <Badge variant="secondary">{meta.badge}</Badge>}
                                 {isCurrentTier && <Badge>Current Tier</Badge>}
+                                {isLowerTier && <Badge variant="secondary">Included</Badge>}
+                                {meta.badge && !isCurrentTier && !isLowerTier && (
+                                  <Badge variant="secondary">{meta.badge}</Badge>
+                                )}
                               </div>
                               <p className="text-xs text-muted-foreground">{meta.audience}</p>
                             </div>
@@ -438,9 +452,12 @@ export default function PortalPage() {
 
                         <Button
                           size="sm"
-                          variant={isCurrentTier ? "outline" : "default"}
+                          variant={isCurrentTier || isLowerTier ? "outline" : "default"}
                           className="mt-4 w-full"
-                          disabled={busyPlan !== null || (isCurrentTier && !data.billing.has_subscription)}
+                          disabled={
+                            busyPlan !== null ||
+                            ((isCurrentTier || isLowerTier) && !data.billing.has_subscription)
+                          }
                           onClick={() => void startCheckout(plan.product_id)}
                         >
                           {buttonLabel}

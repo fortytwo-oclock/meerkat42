@@ -36,7 +36,7 @@ import {
   type LicenseInfo,
   type NodeSummary,
 } from "@/lib/api";
-import { DEDICATED_BOX_DETAIL, getPlanDetail } from "@/lib/plans";
+import { DEDICATED_BOX_DETAIL, getPlanDetail, tierRank } from "@/lib/plans";
 
 type SettingsTab = "billing" | "alerts" | "devices" | "integrations" | "enterprise";
 
@@ -522,7 +522,9 @@ export default function SettingsPage() {
                 <div className="grid gap-4 md:grid-cols-2">
                   {billingPlans.map((plan) => {
                     const detail = getPlanDetail(plan.tier, plan.max_nodes);
-                    const isCurrent = license?.active_tier === plan.tier;
+                    const activeTier = license?.active_tier ?? "community";
+                    const isCurrent = activeTier.trim().toLowerCase() === plan.tier.trim().toLowerCase();
+                    const isLowerTier = !isCurrent && tierRank(plan.tier) < tierRank(activeTier);
                     const showingYearly = billingInterval === "year";
                     const buttonLabel =
                       busyPlan === plan.product_id
@@ -535,15 +537,23 @@ export default function SettingsPage() {
                               ? "Switch to Yearly Billing"
                               : "Switch to Monthly Billing"
                             : "Current Active Tier"
-                          : billing
-                            ? `Switch to ${detail.title}${showingYearly ? " (Yearly)" : ""}`
-                            : `Start ${detail.title}${showingYearly ? " Yearly" : ""}`;
+                          : isLowerTier
+                            ? billing
+                              ? `Downgrade to ${detail.title}${showingYearly ? " (Yearly)" : ""}`
+                              : "Included in Your Plan"
+                            : billing
+                              ? `Upgrade to ${detail.title}${showingYearly ? " (Yearly)" : ""}`
+                              : `Upgrade to ${detail.title}${showingYearly ? " Yearly" : ""}`;
 
                     return (
                       <div
                         key={plan.product_id}
                         className={`flex flex-col justify-between rounded-lg border p-4 ${
-                          isCurrent ? "border-primary bg-primary/5" : "bg-background"
+                          isCurrent
+                            ? "border-primary bg-primary/5"
+                            : isLowerTier
+                              ? "bg-muted/20 opacity-85"
+                              : "bg-background"
                         }`}
                       >
                         <div className="space-y-3">
@@ -551,10 +561,11 @@ export default function SettingsPage() {
                             <div>
                               <div className="flex items-center gap-2">
                                 <h3 className="text-base font-semibold">{detail.title}</h3>
-                                {detail.badge && !isCurrent && (
+                                {isCurrent && <Badge>Current Tier</Badge>}
+                                {isLowerTier && <Badge variant="secondary">Included</Badge>}
+                                {detail.badge && !isCurrent && !isLowerTier && (
                                   <Badge variant="secondary">{detail.badge}</Badge>
                                 )}
-                                {isCurrent && <Badge>Current Tier</Badge>}
                               </div>
                               <p className="mt-0.5 text-xs text-muted-foreground">{detail.audience}</p>
                             </div>
@@ -586,9 +597,9 @@ export default function SettingsPage() {
 
                         <Button
                           size="sm"
-                          variant={isCurrent ? "outline" : "default"}
+                          variant={isCurrent || isLowerTier ? "outline" : "default"}
                           className="mt-4 w-full"
-                          disabled={busyPlan !== null || (isCurrent && !billing)}
+                          disabled={busyPlan !== null || ((isCurrent || isLowerTier) && !billing)}
                           onClick={() => void handlePlanCheckout(plan.product_id)}
                         >
                           {buttonLabel}

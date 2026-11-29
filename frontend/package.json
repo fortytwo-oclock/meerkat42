@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "sync-maplibre-worker": "cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs public/maplibre-gl-worker.js",
+    "predev": "npm run sync-maplibre-worker",
+    "prebuild": "npm run sync-maplibre-worker",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Crosshair, MapPin, Pencil, Trash2 } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -47,9 +47,17 @@ export function DeviceEditModal({
   const [busy, setBusy] = useState(false);
   const [geoBusy, setGeoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const initializedForRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!device || !open) return;
+    if (!open || !device) {
+      initializedForRef.current = null;
+      return;
+    }
+    if (initializedForRef.current === device.node_id) {
+      return;
+    }
+    initializedForRef.current = device.node_id;
     setHostname(device.hostname || device.node_id);
     setSelectedGroup(device.client_group || "default");
     setNewGroupName("");

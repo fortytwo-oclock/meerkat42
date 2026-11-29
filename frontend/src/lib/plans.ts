@@ -96,6 +96,23 @@ export const DEDICATED_BOX_DETAIL: PlanDetail = {
   ],
 };
 
+export const TIER_RANK: Record<string, number> = {
+  free: 0,
+  community: 0,
+  home: 1,
+  pro: 2,
+  power: 2,
+  team: 3,
+  msp: 3,
+  enterprise: 4,
+  dedicated: 5,
+};
+
+export function tierRank(tier?: string | null): number {
+  if (!tier) return 0;
+  return TIER_RANK[tier.trim().toLowerCase()] ?? 0;
+}
+
 export function getPlanDetail(tier: string, maxNodes?: number): PlanDetail {
   const key = tier.trim().toLowerCase();
   if (CLOUD_PLAN_DETAILS[key]) {

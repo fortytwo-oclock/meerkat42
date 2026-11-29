@@ -30,9 +30,11 @@ export interface PlacePreviewOverlay {
 }
 
 const OPENFREEMAP_STYLES = {
-  dark: "https://tiles.openfreemap.org/styles/dark",
   light: "https://tiles.openfreemap.org/styles/liberty",
+  dark: "https://tiles.openfreemap.org/styles/fiord",
 } as const;
+
+const MAP_THEME_STORAGE_KEY = "omk_map_style";
 
 const AVATAR_COLORS = [
   "#6366f1",
@@ -150,7 +152,14 @@ export function FleetGeoMap({
   const onClickRef = useRef(onMapClick);
   onClickRef.current = onMapClick;
 
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem(MAP_THEME_STORAGE_KEY);
+      if (saved === "dark" || saved === "light") return saved;
+    }
+    return "light";
+  });
+  const prevThemeRef = useRef<"dark" | "light">(theme);
   const [mapReadyTick, setMapReadyTick] = useState(0);
   const [styleTick, setStyleTick] = useState(0);
 
@@ -176,12 +185,16 @@ export function FleetGeoMap({
     const container = containerRef.current;
     if (!container || mapRef.current) return;
 
+    // MapLibre GL v6 loads its Web Worker relative to import.meta.url, which breaks
+    // under Next.js webpack chunking unless we point it at the static worker in /public.
+    maplibregl.setWorkerUrl("/maplibre-gl-worker.js");
+
     const initLoc = initialLocRef.current;
     const map = new maplibregl.Map({
       container,
-      style: OPENFREEMAP_STYLES.dark,
+      style: OPENFREEMAP_STYLES[prevThemeRef.current],
       center: initLoc ? [initLoc.lon, initLoc.lat] : [-98.35, 39.5],
-      zoom: initLoc ? 13 : 3.6,
+      zoom: initLoc ? 14 : 3.6,
       attributionControl: { compact: true },
     });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
@@ -224,9 +237,11 @@ export function FleetGeoMap({
     };
   }, []);
 
-  // Switch OpenFreeMap vector style when user toggles Dark / Street
-  const prevThemeRef = useRef<"dark" | "light">("dark");
+  // Switch OpenFreeMap vector style when user toggles Street / Dark
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(MAP_THEME_STORAGE_KEY, theme);
+    }
     const map = mapRef.current;
     if (!map || prevThemeRef.current === theme) return;
     prevThemeRef.current = theme;
@@ -344,7 +359,7 @@ export function FleetGeoMap({
     } else if (!fittedRef.current && boundsCoords.length > 0) {
       fittedRef.current = true;
       if (boundsCoords.length === 1) {
-        map.jumpTo({ center: boundsCoords[0], zoom: 13 });
+        map.jumpTo({ center: boundsCoords[0], zoom: 14 });
       } else {
         const bounds = new maplibregl.LngLatBounds(boundsCoords[0], boundsCoords[0]);
         for (const c of boundsCoords) bounds.extend(c);
@@ -546,17 +561,6 @@ export function FleetGeoMap({
       <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-md border bg-background/90 p-1 text-xs backdrop-blur">
         <button
           type="button"
-          onClick={() => setTheme("dark")}
-          className={`rounded px-2 py-1 font-medium ${
-            theme === "dark"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          Dark
-        </button>
-        <button
-          type="button"
           onClick={() => setTheme("light")}
           className={`rounded px-2 py-1 font-medium ${
             theme === "light"
@@ -565,6 +569,17 @@ export function FleetGeoMap({
           }`}
         >
           Street
+        </button>
+        <button
+          type="button"
+          onClick={() => setTheme("dark")}
+          className={`rounded px-2 py-1 font-medium ${
+            theme === "dark"
+              ? "bg-primary text-primary-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Dark
         </button>
       </div>
 
