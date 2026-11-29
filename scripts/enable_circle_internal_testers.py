@@ -172,19 +172,49 @@ def configure_apple_testflight(bundle_id: str) -> None:
         if email.lower() in existing_emails:
             print(f"[APPLE] Already in Internal Group: {email}")
             continue
-        # Check if betaTester already exists globally
-        tq = urllib.parse.urlencode({"filter[email]": email})
+        tq = urllib.parse.urlencode({"filter[email]": email, "limit": 10})
         _, t_res = asc.request("GET", f"/betaTesters?{tq}")
         testers = t_res.get("data", [])
+        tester_id = None
         if testers:
-            tid = testers[0]["id"]
+            # Prefer an INTERNAL inviteType tester if multiple exist
+            testers.sort(
+                key=lambda x: 0 if (x.get("attributes", {}).get("inviteType") == "EMAIL" or x.get("attributes", {}).get("state") == "ACCEPTED") else 1
+            )
+            tester_id = testers[0]["id"]
+            print(f"[APPLE] Found existing betaTester {email}: id={tester_id} attrs={testers[0].get('attributes')}")
             st, res = asc.request(
                 "POST",
                 f"/betaGroups/{group_id}/relationships/betaTesters",
-                {"data": [{"type": "betaTesters", "id": tid}]},
+                {"data": [{"type": "betaTesters", "id": tester_id}]},
                 allow_status=(204, 409, 422),
             )
-            print(f"[APPLE] Added existing tester {email} (id={tid}) to Internal Group -> HTTP {st}")
+            print(f"[APPLE] Link existing tester {email} -> HTTP {st} {json.dumps(res)[:300] if st >= 400 else 'OK'}")
+            if st >= 400:
+                # Try POST /v1/betaTesters directly with the group relationship (App Store Connect accepts this for internal users)
+                st2, res2 = asc.request(
+                    "POST",
+                    "/betaTesters",
+                    {
+                        "data": {
+                            "type": "betaTesters",
+                            "attributes": {
+                                "email": email,
+                                "firstName": first or "Internal",
+                                "lastName": last or "Tester",
+                            },
+                            "relationships": {
+                                "betaGroups": {
+                                    "data": [{"type": "betaGroups", "id": group_id}]
+                                }
+                            },
+                        }
+                    },
+                    allow_status=(409, 422),
+                )
+                print(f"[APPLE] Create/attach tester {email} -> HTTP {st2} {json.dumps(res2)[:300] if st2 >= 400 else 'OK'}")
+                if st2 in (200, 201) and isinstance(res2.get("data"), dict):
+                    tester_id = res2["data"]["id"]
         else:
             st, res = asc.request(
                 "POST",
@@ -206,9 +236,40 @@ def configure_apple_testflight(bundle_id: str) -> None:
                 },
                 allow_status=(409, 422),
             )
-            print(f"[APPLE] Invited internal tester {email} -> HTTP {st}")
+            print(f"[APPLE] Invited internal tester {email} -> HTTP {st} {json.dumps(res)[:300] if st >= 400 else 'OK'}")
+            if st in (200, 201) and isinstance(res.get("data"), dict):
+                tester_id = res["data"]["id"]
 
-    # 3. Inspect latest builds, clear Export Compliance, and ensure attached to Internal Group
+        if tester_id:
+            st_inv, res_inv = asc.request(
+                "POST",
+                "/betaTesterInvitations",
+                {
+                    "data": {
+                        "type": "betaTesterInvitations",
+                        "relationships": {
+                            "app": {"data": {"type": "apps", "id": app_id}},
+                            "betaTester": {"data": {"type": "betaTesters", "id": tester_id}},
+                        },
+                    }
+                },
+                allow_status=(409, 422),
+            )
+            print(f"[APPLE] Sent TestFlight invitation to {email} -> HTTP {st_inv} {json.dumps(res_inv)[:240] if st_inv >= 400 else 'SENT'}")
+
+    # Verify final testers & builds in Internal Group
+    _, final_testers = asc.request("GET", f"/betaGroups/{group_id}/betaTesters?limit=50")
+    _, final_builds = asc.request("GET", f"/betaGroups/{group_id}/builds?limit=10")
+    print(
+        "[APPLE] Final Internal Group testers:",
+        [(t.get("attributes", {}).get("email"), t.get("attributes", {}).get("state")) for t in final_testers.get("data", [])],
+    )
+    print(
+        "[APPLE] Final Internal Group builds:",
+        [(b.get("attributes", {}).get("version"), b.get("attributes", {}).get("processingState")) for b in final_builds.get("data", [])],
+    )
+
+    # 3. Inspect latest builds and ensure Export Compliance is cleared
     _, builds_res = asc.request(
         "GET",
         f"/builds?filter[app]={app_id}&sort=-uploadedDate&limit=10",
@@ -236,14 +297,6 @@ def configure_apple_testflight(bundle_id: str) -> None:
                 allow_status=(400, 409, 422),
             )
             print(f"[APPLE] Set usesNonExemptEncryption=False on build {ver} -> HTTP {st}")
-        if state == "VALID":
-            st, _ = asc.request(
-                "POST",
-                f"/betaGroups/{group_id}/relationships/builds",
-                {"data": [{"type": "builds", "id": bid}]},
-                allow_status=(204, 409, 422),
-            )
-            print(f"[APPLE] Attached VALID build {ver} to Internal Group -> HTTP {st}")
 
 
 def _google_access_token(sa: dict) -> str:
