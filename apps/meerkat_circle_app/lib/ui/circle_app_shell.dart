@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
@@ -10,6 +11,40 @@ import '../core/circle_hub_client.dart';
 import '../core/circle_models.dart';
 import '../core/native_services.dart';
 import 'circle_map_canvas.dart';
+import 'openfreemap_view.dart';
+
+double _haversineMiles(double lat1, double lon1, double lat2, double lon2) {
+  const earthMiles = 3958.7613;
+  final dLat = (lat2 - lat1) * math.pi / 180.0;
+  final dLon = (lon2 - lon1) * math.pi / 180.0;
+  final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+      math.cos(lat1 * math.pi / 180.0) *
+          math.cos(lat2 * math.pi / 180.0) *
+          math.sin(dLon / 2) *
+          math.sin(dLon / 2);
+  return 2 * earthMiles * math.atan2(math.sqrt(a), math.sqrt(math.max(0.0, 1.0 - a)));
+}
+
+String _formatDistanceFrom(MemberLocation? me, MemberLocation? other) {
+  if (me == null || other == null) return '';
+  final miles = _haversineMiles(me.lat, me.lon, other.lat, other.lon);
+  if (miles < 0.1) {
+    final ft = (miles * 5280).round();
+    return ft < 40 ? 'Right here' : '${ft}ft away';
+  }
+  return '${miles.toStringAsFixed(1)} mi away';
+}
+
+String _relativeTime(String? iso) {
+  if (iso == null || iso.isEmpty) return 'never';
+  final parsed = DateTime.tryParse(iso);
+  if (parsed == null) return 'just now';
+  final diff = DateTime.now().toUtc().difference(parsed.toUtc()).inSeconds;
+  if (diff < 45) return 'just now';
+  if (diff < 3600) return '${diff ~/ 60}m ago';
+  if (diff < 86400) return '${diff ~/ 3600}h ago';
+  return '${diff ~/ 86400}d ago';
+}
 
 class CircleAppShell extends StatefulWidget {
   const CircleAppShell({super.key});
@@ -29,10 +64,15 @@ class _CircleAppShellState extends State<CircleAppShell> {
   NativeLocationStatus? _bgStatus;
   Map<String, ProductDetails> _storeProducts = const {};
 
+  double? _focusLat;
+  double? _focusLon;
+  int _focusSeq = 0;
+
   int _tabIndex = 0;
   bool _busy = false;
   bool _yearlyBilling = true;
   bool _passwordSignUp = false;
+  String _peopleQuery = '';
   String? _statusMessage;
 
   final _hubUrlCtrl = TextEditingController(text: kDefaultHubUrl);
@@ -44,6 +84,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
   final _placeNameCtrl = TextEditingController();
 
   Timer? _refreshTimer;
+  Timer? _foregroundLocationTimer;
 
   CircleHubClient get _client => CircleHubClient(config: _config);
 
@@ -53,6 +94,13 @@ class _CircleAppShellState extends State<CircleAppShell> {
       if (c.id == _config.activeCircleId) return c;
     }
     return _circles.first;
+  }
+
+  MemberLocation? _myLocation(CircleDetail circle) {
+    for (final m in circle.members) {
+      if (m.id == circle.myMemberId) return m.location;
+    }
+    return null;
   }
 
   @override
@@ -65,6 +113,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _foregroundLocationTimer?.cancel();
     _storeBilling.dispose();
     _hubUrlCtrl.dispose();
     _emailCtrl.dispose();
@@ -100,17 +149,46 @@ class _CircleAppShellState extends State<CircleAppShell> {
 
     if (_config.isSignedIn) {
       await _loadCircles();
-      _startAutoRefresh();
+      _startTimers();
     }
   }
 
-  void _startAutoRefresh() {
+  void _startTimers() {
     _refreshTimer?.cancel();
     _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_config.isSignedIn && mounted) {
         unawaited(_loadCircles(silent: true));
       }
     });
+
+    // Automatic foreground GPS check-in every 60s when sharing is enabled
+    _foregroundLocationTimer?.cancel();
+    _foregroundLocationTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      final c = _activeCircle;
+      if (_config.isSignedIn &&
+          mounted &&
+          c != null &&
+          c.mySharingEnabled &&
+          _bgService.isMobile) {
+        unawaited(_silentForegroundCheckin(c));
+      }
+    });
+  }
+
+  Future<void> _silentForegroundCheckin(CircleDetail circle) async {
+    try {
+      final gps = await _bgService.fetchCurrentGps(requestPermission: false);
+      if (gps == null) return;
+      await _client.checkin(
+        circleId: circle.id,
+        lat: gps.lat,
+        lon: gps.lon,
+        accuracyM: gps.accuracyM,
+        batteryPct: _bgStatus?.batteryPct,
+        charging: _bgStatus?.charging,
+      );
+      await _loadCircles(silent: true);
+    } catch (_) {}
   }
 
   Future<void> _persistConfig(CircleConnectionConfig next) async {
@@ -124,6 +202,128 @@ class _CircleAppShellState extends State<CircleAppShell> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  void _focusMember(CircleMember m) {
+    final loc = m.location;
+    if (loc == null) {
+      _toast('${m.displayName} has not shared a location yet.');
+      return;
+    }
+    setState(() {
+      _focusLat = loc.lat;
+      _focusLon = loc.lon;
+      _focusSeq += 1;
+      _tabIndex = 0;
+    });
+  }
+
+  Future<void> _openDirectionsTo(CircleMember m) async {
+    final loc = m.location;
+    if (loc == null) return;
+    final url = Platform.isIOS || Platform.isMacOS
+        ? 'https://maps.apple.com/?daddr=${loc.lat},${loc.lon}'
+        : 'https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lon}';
+    try {
+      await NativeAuthBrowser.openUrl(url: url);
+    } catch (e) {
+      _toast('Could not open maps: $e');
+    }
+  }
+
+  void _showMemberDetailSheet(CircleDetail circle, CircleMember member) {
+    _focusMember(member);
+    final dist = _formatDistanceFrom(_myLocation(circle), member.location);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0D1321),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: parseHexColor(member.avatarColor),
+                  child: Text(
+                    member.initials,
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        member.displayName,
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                      Text(
+                        !member.sharingEnabled
+                            ? 'Location paused (Ghost mode)'
+                            : [
+                                if (member.location?.zone != null)
+                                  'At ${member.location!.zone}',
+                                if (dist.isNotEmpty) dist,
+                                'Updated ${_relativeTime(member.location?.updatedAt ?? member.lastSeen)}',
+                              ].join(' · '),
+                        style: const TextStyle(fontSize: 12, color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                ),
+                if (member.batteryPct != null)
+                  Chip(
+                    label: Text(
+                      '${member.batteryPct!.round()}%${member.batteryCharging == true ? ' ⚡' : ''}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: member.location == null
+                        ? null
+                        : () {
+                            Navigator.of(ctx).pop();
+                            unawaited(_openDirectionsTo(member));
+                          },
+                    icon: const Icon(Icons.directions, size: 18),
+                    label: const Text('Directions'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: !member.sharingEnabled
+                        ? null
+                        : () {
+                            Navigator.of(ctx).pop();
+                            unawaited(_loadMemberTrail(member));
+                          },
+                    icon: const Icon(Icons.route, size: 18),
+                    label: const Text('24h Trail'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _handleStorePurchases(List<PurchaseDetails> purchases) async {
@@ -180,7 +380,6 @@ class _CircleAppShellState extends State<CircleAppShell> {
         return;
       }
 
-      // Poll Hub /api/v1/auth/mobile/poll until completed (max ~2 minutes)
       for (var i = 0; i < 60; i++) {
         await Future<void>.delayed(const Duration(seconds: 2));
         final poll = await _client.pollClerkMobileAuth(
@@ -196,7 +395,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
             ),
           );
           await _loadCircles();
-          _startAutoRefresh();
+          _startTimers();
           _toast('Signed in as ${poll.email}');
           return;
         }
@@ -235,13 +434,32 @@ class _CircleAppShellState extends State<CircleAppShell> {
       );
       _passwordCtrl.clear();
       await _loadCircles();
-      _startAutoRefresh();
+      _startTimers();
       _toast('Signed in as ${res.email}');
     } catch (e) {
       _toast('$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Ensures this phone always has a live circle-scoped `checkin_token` so
+  /// screen-off `/api/v1/agent/checkin` works automatically even on fresh installs.
+  Future<void> _ensureBackgroundCheckinEnrolled(CircleDetail circle) async {
+    if (!_bgService.isMobile) return;
+    final needsToken = _config.checkinToken.isEmpty ||
+        (circle.myNodeId != null && _config.nodeId != circle.myNodeId);
+    if (!needsToken) return;
+    try {
+      final tok = await _client.refreshDeviceCheckinToken(circle.id);
+      await _syncNativeBackgroundCheckin(
+        checkinToken: tok.checkinToken,
+        nodeId: tok.nodeId,
+        clientGroup: tok.clientGroup,
+        displayName: _config.displayName.isEmpty ? 'Me' : _config.displayName,
+        enabled: circle.mySharingEnabled,
+      );
+    } catch (_) {}
   }
 
   Future<void> _loadCircles({bool silent = false}) async {
@@ -256,6 +474,9 @@ class _CircleAppShellState extends State<CircleAppShell> {
         _circles = list;
         _config = _config.copyWith(activeCircleId: selectedId);
       });
+      if (_activeCircle != null) {
+        unawaited(_ensureBackgroundCheckinEnrolled(_activeCircle!));
+      }
     } catch (e) {
       if (!silent) _toast('$e');
     } finally {
@@ -268,16 +489,19 @@ class _CircleAppShellState extends State<CircleAppShell> {
     required String nodeId,
     required String clientGroup,
     required String displayName,
+    bool? enabled,
   }) async {
+    final bgEnabled = enabled ?? _config.backgroundSharingEnabled;
     await _persistConfig(
       _config.copyWith(
         checkinToken: checkinToken,
         nodeId: nodeId,
         clientGroup: clientGroup,
+        backgroundSharingEnabled: bgEnabled,
       ),
     );
     final st = await _bgService.configureCheckin(
-      enabled: _config.backgroundSharingEnabled,
+      enabled: bgEnabled,
       hubBaseUrl: _config.restBaseUrl,
       checkinToken: checkinToken,
       nodeId: nodeId,
@@ -303,6 +527,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
         nodeId: res.nodeId,
         clientGroup: res.clientGroup,
         displayName: _config.displayName.isEmpty ? 'Me' : _config.displayName,
+        enabled: true,
       );
       await _persistConfig(_config.copyWith(activeCircleId: res.circle.id));
       await _loadCircles();
@@ -333,6 +558,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
         nodeId: res.nodeId,
         clientGroup: res.clientGroup,
         displayName: _config.displayName.isEmpty ? 'Me' : _config.displayName,
+        enabled: true,
       );
       await _persistConfig(_config.copyWith(activeCircleId: res.circle.id));
       await _loadCircles();
@@ -352,6 +578,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
       final gps = await _bgService.fetchCurrentGps(requestPermission: true);
       if (gps == null) {
         final bgRes = await _bgService.sendBackgroundCheckinNow();
+        await _loadCircles(silent: true);
         _toast(bgRes.message);
       } else {
         final zone = await _client.checkin(
@@ -364,13 +591,18 @@ class _CircleAppShellState extends State<CircleAppShell> {
           kind: kind,
           note: kind == 'sos' ? 'triggered an SOS alert' : 'Checked in safely',
         );
+        setState(() {
+          _focusLat = gps.lat;
+          _focusLon = gps.lon;
+          _focusSeq += 1;
+        });
         await _loadCircles(silent: true);
         _toast(
           kind == 'sos'
               ? 'SOS alert sent to ${circle.name}!'
               : zone != null
                   ? 'Checked in at $zone!'
-                  : 'Location updated & breadcrumb saved.',
+                  : 'Location sent & breadcrumb saved.',
         );
       }
     } catch (e) {
@@ -389,6 +621,11 @@ class _CircleAppShellState extends State<CircleAppShell> {
       setState(() {
         _activeTrail = pts;
         _trailMemberName = member.displayName;
+        if (pts.isNotEmpty) {
+          _focusLat = pts.last.lat;
+          _focusLon = pts.last.lon;
+          _focusSeq += 1;
+        }
         _tabIndex = 0;
       });
       _toast('Loaded ${pts.length} breadcrumbs for ${member.displayName}');
@@ -399,9 +636,9 @@ class _CircleAppShellState extends State<CircleAppShell> {
     }
   }
 
-  Future<void> _addPlaceHere() async {
+  Future<void> _addPlaceHere([String? presetName]) async {
     final circle = _activeCircle;
-    final name = _placeNameCtrl.text.trim();
+    final name = (presetName ?? _placeNameCtrl.text).trim();
     if (circle == null || name.isEmpty) {
       _toast('Enter a Place name (e.g. Home, School).');
       return;
@@ -409,8 +646,8 @@ class _CircleAppShellState extends State<CircleAppShell> {
     setState(() => _busy = true);
     try {
       final gps = await _bgService.fetchCurrentGps(requestPermission: true);
-      final lat = gps?.lat ?? 37.7749;
-      final lon = gps?.lon ?? -122.4194;
+      final lat = gps?.lat ?? _myLocation(circle)?.lat ?? 37.7749;
+      final lon = gps?.lon ?? _myLocation(circle)?.lon ?? -122.4194;
       await _client.createPlace(
         circleId: circle.id,
         name: name,
@@ -435,7 +672,6 @@ class _CircleAppShellState extends State<CircleAppShell> {
       await _storeBilling.buySubscription(storeProduct);
       return;
     }
-    // Fallback: open Hub Stripe Checkout in browser
     try {
       final url = await _client.startStripeCheckout(
         plan: spec.tier,
@@ -450,8 +686,67 @@ class _CircleAppShellState extends State<CircleAppShell> {
     }
   }
 
+  void _showAddOrJoinDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF0D1321),
+        title: const Text('Join or Create Circle'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Join Free with 6-Char Code',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF34D399))),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _inviteCodeCtrl,
+                maxLength: 6,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  hintText: 'MK7F4Q',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_joinCircle());
+                },
+                child: const Text('Join Circle Free'),
+              ),
+              const Divider(height: 24),
+              const Text('Or Create New Circle',
+                  style: TextStyle(fontSize: 12, color: Colors.white70)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: _circleNameCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. Road Trip Crew',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_createCircle());
+                },
+                child: const Text('Create Circle'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _signOut() async {
     _refreshTimer?.cancel();
+    _foregroundLocationTimer?.cancel();
     await _persistConfig(
       CircleConnectionConfig(hubBaseUrl: _config.restBaseUrl),
     );
@@ -472,25 +767,57 @@ class _CircleAppShellState extends State<CircleAppShell> {
     final circle = _activeCircle!;
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(circle.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            Text(
-              '${circle.memberCount}/${circle.maxMembers} people · Code ${circle.inviteCode}',
-              style: const TextStyle(fontSize: 11, color: Colors.white60),
-            ),
-          ],
+        title: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: circle.id,
+            dropdownColor: const Color(0xFF0D1321),
+            items: [
+              for (final c in _circles)
+                DropdownMenuItem(
+                  value: c.id,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(c.name,
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                      Text(
+                        '${c.memberCount}/${c.maxMembers} people · ${c.inviteCode}',
+                        style: const TextStyle(fontSize: 10, color: Colors.white60),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+            onChanged: (nextId) {
+              if (nextId == null) return;
+              setState(() {
+                _config = _config.copyWith(activeCircleId: nextId);
+                _activeTrail = const [];
+                _trailMemberName = null;
+              });
+              final nextCircle = _activeCircle;
+              if (nextCircle != null) {
+                unawaited(_ensureBackgroundCheckinEnrolled(nextCircle));
+              }
+            },
+          ),
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.add_circle_outline),
+            tooltip: 'Join or Create Circle',
+            onPressed: _showAddOrJoinDialog,
+          ),
+          IconButton(
             icon: const Icon(Icons.my_location),
-            tooltip: 'Check In Now',
+            tooltip: 'Send My Location Now',
             onPressed: _busy ? null : () => _checkinNow(),
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
+            tooltip: 'Refresh Friends & Family',
             onPressed: _busy ? null : () => _loadCircles(),
           ),
         ],
@@ -714,8 +1041,9 @@ class _CircleAppShellState extends State<CircleAppShell> {
   }
 
   Widget _buildMapTab(CircleDetail circle) {
+    final myLoc = _myLocation(circle);
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(10),
       child: Column(
         children: [
           Row(
@@ -732,10 +1060,19 @@ class _CircleAppShellState extends State<CircleAppShell> {
                 onPressed: _busy
                     ? null
                     : () async {
-                        await _client.setSharingEnabled(
-                          circle.id,
-                          !circle.mySharingEnabled,
-                        );
+                        final next = !circle.mySharingEnabled;
+                        await _client.setSharingEnabled(circle.id, next);
+                        if (_config.checkinToken.isNotEmpty) {
+                          await _syncNativeBackgroundCheckin(
+                            checkinToken: _config.checkinToken,
+                            nodeId: _config.nodeId,
+                            clientGroup: _config.clientGroup,
+                            displayName: _config.displayName.isEmpty
+                                ? 'Me'
+                                : _config.displayName,
+                            enabled: next,
+                          );
+                        }
                         await _loadCircles(silent: true);
                       },
                 icon: Icon(
@@ -754,7 +1091,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
           ),
           if (_trailMemberName != null)
             Padding(
-              padding: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(top: 6),
               child: Chip(
                 label: Text(
                   'Trail: $_trailMemberName (${_activeTrail.length} pts)',
@@ -766,20 +1103,95 @@ class _CircleAppShellState extends State<CircleAppShell> {
                 }),
               ),
             ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Expanded(
-            child: CircleMapCanvas(
+            child: OpenFreeMapView(
               members: circle.members,
               places: circle.places,
               trailPoints: _activeTrail,
               mapStyle: _config.mapStyle,
+              focusLat: _focusLat,
+              focusLon: _focusLon,
+              focusSeq: _focusSeq,
               onToggleStyle: () {
                 final next = _config.mapStyle == 'fiord' ? 'liberty' : 'fiord';
                 unawaited(_persistConfig(_config.copyWith(mapStyle: next)));
               },
-              onSelectMember: (m) => _toast(
-                '${m.displayName}: ${m.location?.zone ?? m.status}',
-              ),
+              onSelectMember: (m) => _showMemberDetailSheet(circle, m),
+            ),
+          ),
+          // Quick-lookup Friends & Family avatar strip right below the map
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 76,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: circle.members.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, idx) {
+                final m = circle.members[idx];
+                final dist = _formatDistanceFrom(myLoc, m.location);
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _showMemberDetailSheet(circle, m),
+                  child: Container(
+                    width: 152,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D1321),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFF1E293B)),
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor: parseHexColor(m.avatarColor),
+                          child: Text(
+                            m.initials,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                m.displayName.split(' ').first,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                !m.sharingEnabled
+                                    ? 'Paused'
+                                    : m.location?.zone ??
+                                        (dist.isNotEmpty ? dist : _relativeTime(m.lastSeen)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 10, color: Color(0xFF34D399)),
+                              ),
+                              if (m.batteryPct != null)
+                                Text(
+                                  '${m.batteryPct!.round()}%${m.batteryCharging == true ? ' ⚡' : ''}',
+                                  style: const TextStyle(
+                                      fontSize: 10, color: Colors.white54),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -788,9 +1200,29 @@ class _CircleAppShellState extends State<CircleAppShell> {
   }
 
   Widget _buildPeopleTab(CircleDetail circle) {
+    final myLoc = _myLocation(circle);
+    final q = _peopleQuery.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? circle.members
+        : circle.members
+            .where((m) =>
+                m.displayName.toLowerCase().contains(q) ||
+                (m.location?.zone?.toLowerCase().contains(q) ?? false))
+            .toList();
+
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
+        TextField(
+          onChanged: (v) => setState(() => _peopleQuery = v),
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            hintText: 'Find a friend, family member, or Place…',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 10),
         Card(
           color: const Color(0xFF064E3B).withValues(alpha: 0.35),
           child: ListTile(
@@ -812,9 +1244,10 @@ class _CircleAppShellState extends State<CircleAppShell> {
           ),
         ),
         const SizedBox(height: 8),
-        for (final m in circle.members)
+        for (final m in filtered)
           Card(
             child: ListTile(
+              onTap: () => _showMemberDetailSheet(circle, m),
               leading: CircleAvatar(
                 backgroundColor: parseHexColor(m.avatarColor),
                 child: Text(m.initials, style: const TextStyle(color: Colors.white)),
@@ -823,23 +1256,31 @@ class _CircleAppShellState extends State<CircleAppShell> {
               subtitle: Text(
                 !m.sharingEnabled
                     ? 'Location paused (Ghost mode)'
-                    : m.location?.zone != null
-                        ? 'At ${m.location!.zone}'
-                        : m.location != null
-                            ? '${m.location!.lat.toStringAsFixed(4)}, ${m.location!.lon.toStringAsFixed(4)}'
-                            : 'Waiting for first check-in',
+                    : [
+                        if (m.location?.zone != null) 'At ${m.location!.zone}',
+                        if (_formatDistanceFrom(myLoc, m.location).isNotEmpty)
+                          _formatDistanceFrom(myLoc, m.location),
+                        if (m.location?.speedMph != null)
+                          '${m.location!.speedMph} mph',
+                        _relativeTime(m.location?.updatedAt ?? m.lastSeen),
+                      ].join(' · '),
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (m.batteryPct != null)
                     Padding(
-                      padding: const EdgeInsets.only(right: 6),
+                      padding: const EdgeInsets.only(right: 4),
                       child: Text(
                         '${m.batteryPct!.round()}%',
-                        style: const TextStyle(fontSize: 12),
+                        style: const TextStyle(fontSize: 11),
                       ),
                     ),
+                  IconButton(
+                    icon: const Icon(Icons.my_location, color: Color(0xFF10B981)),
+                    tooltip: 'Locate on Map',
+                    onPressed: m.location != null ? () => _focusMember(m) : null,
+                  ),
                   IconButton(
                     icon: const Icon(Icons.route, color: Color(0xFF38BDF8)),
                     tooltip: 'Show 24h Trail',
@@ -861,22 +1302,38 @@ class _CircleAppShellState extends State<CircleAppShell> {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _placeNameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'New Place at current GPS (e.g. Home)',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _placeNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'New Place at current GPS',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _busy ? null : () => _addPlaceHere(),
+                        child: const Text('Add'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _busy ? null : _addPlaceHere,
-                    child: const Text('Add'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final preset in const ['Home', 'School', 'Work', 'Gym'])
+                        ActionChip(
+                          label: Text('+ $preset', style: const TextStyle(fontSize: 11)),
+                          onPressed: _busy ? null : () => _addPlaceHere(preset),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -896,6 +1353,14 @@ class _CircleAppShellState extends State<CircleAppShell> {
           for (final p in circle.places)
             Card(
               child: ListTile(
+                onTap: () {
+                  setState(() {
+                    _focusLat = p.lat;
+                    _focusLon = p.lon;
+                    _focusSeq += 1;
+                    _tabIndex = 0;
+                  });
+                },
                 leading: const Icon(Icons.place, color: Color(0xFF10B981)),
                 title: Text(p.name),
                 subtitle: Text('${p.radiusM.round()}m geofence · Arrive & Leave alerts'),
@@ -925,18 +1390,20 @@ class _CircleAppShellState extends State<CircleAppShell> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '24/7 Screen-Off Background Check-Ins',
+                  '24/7 Screen-Off Background Sharing',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Endpoint: ${_config.restBaseUrl}/api/v1/agent/checkin\n'
-                  'Location permission: ${_bgStatus?.locationPermission ?? 'desktop/web'}',
+                  'Permission: ${_bgStatus?.locationPermission ?? 'desktop/web'}\n'
+                  'Last background ping: ${_bgStatus?.lastCheckinAt ?? 'waiting for first ping'}',
                   style: const TextStyle(fontSize: 12, color: Colors.white70),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: [
                     OutlinedButton(
                       onPressed: () => _bgService.requestLocationAlways(),
@@ -946,12 +1413,65 @@ class _CircleAppShellState extends State<CircleAppShell> {
                       onPressed: () => _bgService.openBatterySettings(),
                       child: const Text('Unrestricted Battery'),
                     ),
+                    FilledButton.tonal(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final r = await _bgService.sendBackgroundCheckinNow();
+                              final st = await _bgService.getStatus();
+                              if (mounted) setState(() => _bgStatus = st);
+                              _toast(r.message);
+                            },
+                      child: const Text('Test Background Ping'),
+                    ),
                   ],
                 ),
               ],
             ),
           ),
         ),
+        if (circle.recentEvents.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Recent Circle Activity',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final ev in circle.recentEvents.take(6))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            ev.kind == 'sos'
+                                ? Icons.warning_amber
+                                : Icons.notifications_active_outlined,
+                            size: 16,
+                            color: ev.kind == 'sos'
+                                ? Colors.redAccent
+                                : const Color(0xFF34D399),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${ev.message} · ${_relativeTime(ev.createdAt)}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         if (circle.isPayer) ...[
           Row(
