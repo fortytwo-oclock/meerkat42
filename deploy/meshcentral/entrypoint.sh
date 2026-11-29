@@ -28,6 +28,7 @@ const cfg = {
     trustedProxy: "172.16.0.0/12,10.0.0.0/8,127.0.0.1",
     allowFraming: true,
     sessionSameSite: "none",
+    sessionSecure: true,
     selfUpdate: false,
     agentPong: 300,
     minify: true,
