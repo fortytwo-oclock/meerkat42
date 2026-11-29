@@ -25,6 +25,7 @@ import UserNotifications
   private var locationTimeoutWorkItem: DispatchWorkItem?
   private var pendingAlwaysEscalation = false
   private var lastBackgroundPostAt: Date = .distantPast
+  private var lastPostedLocation: CLLocation?
   private var bgObserversRegistered = false
   private var authSession: ASWebAuthenticationSession?
 
@@ -333,6 +334,7 @@ import UserNotifications
       if let mgr = locationManager {
         mgr.stopUpdatingLocation()
         mgr.stopMonitoringSignificantLocationChanges()
+        mgr.stopMonitoringVisits()
         mgr.allowsBackgroundLocationUpdates = false
       }
       return
@@ -342,19 +344,26 @@ import UserNotifications
 
     let mgr = ensureLocationManager()
     let status = currentLocationAuthStatus(mgr)
-    if includeLoc && status == .authorizedAlways {
+    let hasLocationPerm = (status == .authorizedAlways || status == .authorizedWhenInUse)
+    if includeLoc && hasLocationPerm {
       mgr.desiredAccuracy = kCLLocationAccuracyHundredMeters
-      mgr.distanceFilter = 50
+      // Use kCLDistanceFilterNone so stationary devices still receive periodic
+      // CoreLocation heartbeats (throttled to 5m stationary / 45s moving below).
+      mgr.distanceFilter = kCLDistanceFilterNone
       mgr.pausesLocationUpdatesAutomatically = false
       mgr.allowsBackgroundLocationUpdates = true
       if #available(iOS 11.0, *) {
         mgr.showsBackgroundLocationIndicator = true
       }
-      mgr.startMonitoringSignificantLocationChanges()
       mgr.startUpdatingLocation()
+      if status == .authorizedAlways {
+        mgr.startMonitoringSignificantLocationChanges()
+        mgr.startMonitoringVisits()
+      }
     } else {
       mgr.stopUpdatingLocation()
       mgr.stopMonitoringSignificantLocationChanges()
+      mgr.stopMonitoringVisits()
       mgr.allowsBackgroundLocationUpdates = false
     }
   }
@@ -645,10 +654,22 @@ import UserNotifications
     if isBgMonitoringEnabled() && isBgIncludeLocation() {
       let inBackground = UIApplication.shared.applicationState != .active
       let elapsed = Date().timeIntervalSince(lastBackgroundPostAt)
-      if inBackground && elapsed >= 45.0 {
+      let movedMeters = lastPostedLocation.map { loc.distance(from: $0) } ?? 999.0
+      let shouldPost = inBackground && (
+        (movedMeters >= 25.0 && elapsed >= 45.0) || elapsed >= 300.0
+      )
+      if shouldPost {
+        lastPostedLocation = loc
         performNativeCheckin(location: loc, source: "ios-corelocation-bg", completion: nil)
       }
     }
+  }
+
+  func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
+    guard isBgMonitoringEnabled() && isBgIncludeLocation() else { return }
+    let loc = CLLocation(latitude: visit.coordinate.latitude, longitude: visit.coordinate.longitude)
+    lastPostedLocation = loc
+    performNativeCheckin(location: loc, source: "ios-visit-bg", completion: nil)
   }
 
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
