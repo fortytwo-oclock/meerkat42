@@ -61,7 +61,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Meerkat Circle shares your live location with your private Friends & Family circle when enabled.</string>
+	<string>Meerkat Circle shares your live location with your private Friends &amp; Family circle when enabled.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Meerkat Circle uses background location updates to keep your circle map, Places arrival/departure alerts, and breadcrumbs up to date while your screen is off.</string>
 	<key>UIBackgroundModes</key>
