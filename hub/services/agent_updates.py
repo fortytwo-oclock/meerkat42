@@ -173,8 +173,15 @@ async def fetch_release_manifest(
         timeout=20.0, follow_redirects=True, transport=transport
     ) as client:
         if base_override:
-            # Self-hosted / air-gapped mirror hosting SHA256SUMS + binaries directly
-            ver_label = tag_key if tag_key != "latest" else "latest"
+            # Self-hosted / first-party mirror hosting SHA256SUMS, optional VERSION, and binaries directly
+            ver_label = tag_key
+            if ver_label == "latest":
+                try:
+                    ver_resp = await client.get(f"{base_override}/VERSION", headers=headers)
+                    if ver_resp.status_code == 200 and ver_resp.text.strip():
+                        ver_label = ver_resp.text.strip().splitlines()[0].strip()
+                except httpx.HTTPError:
+                    pass
             sums_url = f"{base_override}/SHA256SUMS"
             try:
                 sums_resp = await client.get(sums_url, headers=headers)

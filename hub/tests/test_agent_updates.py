@@ -185,6 +185,19 @@ class AgentUpdatesTest(unittest.TestCase):
                     )
                     self.assertEqual(mob_res.status_code, 422)
         finally:
+            async def _cleanup() -> None:
+                from sqlalchemy import delete
+                from hub.models import RemoteCommand
+
+                async with SessionFactory() as session:
+                    seeded_ids = ["ota-lin-1", "ota-win-1", "ota-mob-1"]
+                    await session.execute(
+                        delete(RemoteCommand).where(RemoteCommand.node_id.in_(seeded_ids))
+                    )
+                    await session.execute(delete(Node).where(Node.node_id.in_(seeded_ids)))
+                    await session.commit()
+
+            asyncio.run(_cleanup())
             (
                 settings.admin_token,
                 settings.background_workers_enabled,
