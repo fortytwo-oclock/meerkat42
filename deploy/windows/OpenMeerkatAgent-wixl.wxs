@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product
+      Id="*"
+      Name="OpenMeerkat Edge Agent"
+      Language="1033"
+      Version="$(var.AppVersion)"
+      Manufacturer="42 O'Clock Studios"
+      UpgradeCode="4D2E9B70-1C8F-4A6D-8E3B-9F5C2A1D7402">
+
+    <Package
+        InstallerVersion="200"
+        Compressed="yes"
+        InstallScope="perMachine" />
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <Media Id="1" Cabinet="media1.cab" EmbedCab="yes" />
+
+    <Icon Id="OpenMeerkatAgentIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="OpenMeerkatAgentIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://openmeerkat.com" />
+    <Property Id="ARPHELPLINK" Value="https://openmeerkat.com/support/" />
+
+    <!-- Enterprise AD GPO / Intune / RMM msiexec properties -->
+    <Property Id="HUB_URL" Secure="yes" />
+    <Property Id="ENROLL_TOKEN" Secure="yes" />
+    <Property Id="AUTH_TOKEN" Secure="yes" />
+    <Property Id="CLIENT_GROUP" Secure="yes" />
+    <Property Id="NODE_ID" Secure="yes" />
+    <Property Id="PUSH_INTERVAL_SEC" Secure="yes" />
+    <Property Id="MESH_SERVER_URL" Secure="yes" />
+    <Property Id="MESH_ID_HEX" Secure="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="$(var.ProgramFilesDir)">
+        <Directory Id="INSTALLFOLDER" Name="OpenMeerkat Agent">
+          <Component Id="AgentServiceComponent" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3100" Win64="$(var.Win64)">
+            <File Id="MeerkatAgentExe" Source="$(var.AgentExePath)" Name="meerkat-agent.exe" KeyPath="yes" />
+            <ServiceInstall
+                Id="OpenMeerkatAgentServiceInstall"
+                Name="OpenMeerkatAgent"
+                DisplayName="OpenMeerkat Edge Monitoring Agent"
+                Description="Streams real-time host telemetry, OTA updates, and optional MeshAgent remote access to your OpenMeerkat Hub."
+                Type="ownProcess"
+                Start="auto"
+                ErrorControl="normal"
+                Account="LocalSystem" />
+            <ServiceControl
+                Id="OpenMeerkatAgentServiceControl"
+                Name="OpenMeerkatAgent"
+                Start="install"
+                Stop="both"
+                Remove="uninstall"
+                Wait="yes" />
+          </Component>
+
+          <Component Id="AgentConfigRegistry" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3101" Win64="$(var.Win64)">
+            <RegistryKey Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent">
+              <RegistryValue Name="HubURL" Type="string" Value="[HUB_URL]" KeyPath="yes" />
+              <RegistryValue Name="EnrollToken" Type="string" Value="[ENROLL_TOKEN]" />
+              <RegistryValue Name="AuthToken" Type="string" Value="[AUTH_TOKEN]" />
+              <RegistryValue Name="ClientGroup" Type="string" Value="[CLIENT_GROUP]" />
+              <RegistryValue Name="NodeID" Type="string" Value="[NODE_ID]" />
+              <RegistryValue Name="PushIntervalSec" Type="string" Value="[PUSH_INTERVAL_SEC]" />
+              <RegistryValue Name="MeshServerURL" Type="string" Value="[MESH_SERVER_URL]" />
+              <RegistryValue Name="MeshIDHex" Type="string" Value="[MESH_ID_HEX]" />
+            </RegistryKey>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="AgentServiceFeature" Title="OpenMeerkat 24/7 Edge Agent Service" Level="1">
+      <ComponentRef Id="AgentServiceComponent" />
+      <ComponentRef Id="AgentConfigRegistry" />
+    </Feature>
+  </Product>
+</Wix>
