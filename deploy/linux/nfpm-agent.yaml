@@ -1,0 +1,29 @@
+name: meerkat-agent
+arch: "${NFPM_ARCH}"
+platform: linux
+version: "${NFPM_VERSION}"
+section: admin
+priority: optional
+maintainer: "42 O'Clock Studios <support@openmeerkat.com>"
+description: |
+  OpenMeerkat 24/7 Edge Monitoring Agent
+  Lightweight static Go daemon streaming host telemetry, Docker/Proxmox
+  management, OTA self-updates, and optional tenant-isolated MeshAgent
+  remote access to OpenMeerkat Cloud or self-hosted Hubs.
+vendor: "42 O'Clock Studios"
+homepage: "https://openmeerkat.com"
+license: "Apache-2.0"
+
+contents:
+  - src: "${NFPM_BIN}"
+    dst: /usr/local/bin/meerkat-agent
+    file_info:
+      mode: 0755
+  - src: deploy/systemd/meerkat42-agent.service
+    dst: /etc/systemd/system/meerkat42-agent.service
+    file_info:
+      mode: 0644
+  - src: deploy/agent.env.example
+    dst: /etc/meerkat42-agent.env.example
+    file_info:
+      mode: 0640

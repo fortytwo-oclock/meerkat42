@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.openmeerkat.OpenMeerkat</id>
+  <name>OpenMeerkat</name>
+  <summary>Fleet monitoring, real-time alerts, Geo Map, and tenant-isolated Remote Console</summary>
+  <developer id="com.openmeerkat">
+    <name>42 O'Clock Studios</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <url type="homepage">https://openmeerkat.com</url>
+  <url type="bugtracker">https://github.com/fortytwo-oclock/meerkat42/issues</url>
+  <url type="vcs-browser">https://github.com/fortytwo-oclock/meerkat42</url>
+  <launchable type="desktop-id">com.openmeerkat.OpenMeerkat.desktop</launchable>
+  <description>
+    <p>
+      OpenMeerkat brings live host telemetry, Docker and Proxmox container controls,
+      real-time alert notifications, fleet Geo Map tracking, and tenant-isolated
+      MeshCentral remote desktop &amp; terminal access into one native desktop app.
+    </p>
+    <ul>
+      <li>Live CPU, memory, disk, network, battery, and SMART health monitoring</li>
+      <li>One-click Proxmox VM/LXC and Docker container management</li>
+      <li>Encrypted vault backups, Action1 patch integration, and OTA agent updates</li>
+      <li>Works with OpenMeerkat Managed Cloud or self-hosted Hubs</li>
+    </ul>
+  </description>
+  <categories>
+    <category>System</category>
+    <category>Monitor</category>
+    <category>Network</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.0.7" date="2026-11-29">
+      <description>
+        <p>Integrated tenant-isolated Remote Console, OTA agent update push, and universal Linux packaging.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenMeerkat Edge Monitoring Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/meerkat42-agent.env
+ExecStart=/usr/local/bin/meerkat-agent
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

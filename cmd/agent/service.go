@@ -17,6 +17,11 @@ import (
 
 const defaultMeshServerURL = "https://remote.openmeerkat.com"
 
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
 func xmlEscape(s string) string {
 	var buf bytes.Buffer
 	_ = xml.EscapeText(&buf, []byte(s))
@@ -187,14 +192,74 @@ func runServiceCommand(args []string) error {
 			if err := os.WriteFile(envPath, []byte(envContent), 0o600); err != nil {
 				return fmt.Errorf("write %s (run as root): %w", envPath, err)
 			}
-			if err := os.WriteFile(destPath, []byte(body), 0o644); err != nil {
-				return fmt.Errorf("write %s (run as root): %w", destPath, err)
+			if _, err := exec.LookPath("systemctl"); err == nil && isDir("/run/systemd/system") {
+				if err := os.WriteFile(destPath, []byte(body), 0o644); err != nil {
+					return fmt.Errorf("write %s (run as root): %w", destPath, err)
+				}
+				_ = exec.Command("systemctl", "daemon-reload").Run()
+				if err := exec.Command("systemctl", "enable", "--now", "meerkat42-agent.service").Run(); err != nil {
+					return fmt.Errorf("systemctl enable failed: %w", err)
+				}
+				fmt.Printf("Installed systemd service %s (secrets in %s, mode 0600)\n", destPath, envPath)
+			} else if _, err := exec.LookPath("rc-update"); err == nil {
+				// Alpine Linux / Gentoo (OpenRC)
+				const rcPath = "/etc/init.d/meerkat42-agent"
+				rcScript := fmt.Sprintf(`#!/sbin/openrc-run
+name="meerkat42-agent"
+description="OpenMeerkat Edge Monitoring Agent"
+command="%s"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/meerkat42-agent.log"
+error_log="/var/log/meerkat42-agent.err.log"
+
+depend() {
+	need net
+}
+
+start_pre() {
+	if [ -f /etc/meerkat42-agent.env ]; then
+		set -a
+		. /etc/meerkat42-agent.env
+		set +a
+	fi
+}
+`, exePath)
+				if err := os.WriteFile(rcPath, []byte(rcScript), 0o755); err != nil {
+					return fmt.Errorf("write %s (run as root): %w", rcPath, err)
+				}
+				_ = exec.Command("rc-update", "add", "meerkat42-agent", "default").Run()
+				if err := exec.Command("rc-service", "meerkat42-agent", "restart").Run(); err != nil {
+					return fmt.Errorf("rc-service start failed: %w", err)
+				}
+				fmt.Printf("Installed OpenRC service %s (secrets in %s, mode 0600)\n", rcPath, envPath)
+			} else {
+				// Generic SysVinit / container / minimal Linux fallback
+				const initPath = "/etc/init.d/meerkat42-agent"
+				initScript := fmt.Sprintf(`#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          meerkat42-agent
+# Required-Start:    $network $remote_fs
+# Required-Stop:     $network $remote_fs
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: OpenMeerkat Edge Monitoring Agent
+### END INIT INFO
+set -e
+[ -f /etc/meerkat42-agent.env ] && set -a && . /etc/meerkat42-agent.env && set +a
+case "$1" in
+  start) nohup "%s" >>/var/log/meerkat42-agent.log 2>&1 & echo $! > /var/run/meerkat42-agent.pid ;;
+  stop) [ -f /var/run/meerkat42-agent.pid ] && kill "$(cat /var/run/meerkat42-agent.pid)" 2>/dev/null || true ;;
+  restart) "$0" stop; sleep 1; "$0" start ;;
+  *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
+`, exePath)
+				if err := os.WriteFile(initPath, []byte(initScript), 0o755); err != nil {
+					return fmt.Errorf("write %s (run as root): %w", initPath, err)
+				}
+				_ = exec.Command(initPath, "restart").Run()
+				fmt.Printf("Installed SysVinit script %s (secrets in %s, mode 0600)\n", initPath, envPath)
 			}
-			_ = exec.Command("systemctl", "daemon-reload").Run()
-			if err := exec.Command("systemctl", "enable", "--now", "meerkat42-agent.service").Run(); err != nil {
-				return fmt.Errorf("systemctl enable failed: %w", err)
-			}
-			fmt.Printf("Installed %s (secrets in %s, mode 0600)\n", destPath, envPath)
 			if meshIDHex != "" {
 				ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 				defer cancel()

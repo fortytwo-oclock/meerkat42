@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=OpenMeerkat
+Comment=Fleet & Device Monitoring, Alerts, Geo Map, and Remote Console
+Exec=openmeerkat %u
+Icon=com.openmeerkat.OpenMeerkat
+Terminal=false
+Type=Application
+Categories=System;Monitor;Network;Utility;
+Keywords=monitoring;fleet;server;homelab;rmm;alerts;remote;
+StartupNotify=true
+StartupWMClass=meerkat_app
+MimeType=x-scheme-handler/meerkat42;

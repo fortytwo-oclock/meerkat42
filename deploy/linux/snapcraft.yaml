@@ -1,0 +1,36 @@
+name: openmeerkat
+title: OpenMeerkat
+base: core24
+version: '1.0.7'
+summary: Fleet & device monitoring, alerts, Geo Map, and Remote Console
+description: |
+  Monitor servers, workstations, homelabs, Docker containers, Proxmox hosts,
+  and mobile devices in real time. Includes live alerts, Geo Map, Action1 patch
+  integration, OTA agent updates, and tenant-isolated MeshCentral Remote Console.
+grade: stable
+confinement: strict
+
+apps:
+  openmeerkat:
+    command: openmeerkat/meerkat_app
+    extensions: [gnome]
+    plugs:
+      - network
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+      - password-manager-service
+
+parts:
+  openmeerkat:
+    plugin: dump
+    source: apps/meerkat_app/build/linux/x64/release/bundle
+    organize:
+      '*': openmeerkat/
+    override-prime: |
+      craftctl default
+      mkdir -p $CRAFT_PRIME/meta/gui
+      cp $CRAFT_PROJECT_DIR/deploy/linux/flatpak/com.openmeerkat.OpenMeerkat.desktop $CRAFT_PRIME/meta/gui/openmeerkat.desktop
+      cp $CRAFT_PROJECT_DIR/apps/meerkat_app/assets/store-icon-512.png $CRAFT_PRIME/meta/gui/icon.png

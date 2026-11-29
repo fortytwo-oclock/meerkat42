@@ -1,0 +1,38 @@
+id: com.openmeerkat.OpenMeerkat
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: openmeerkat
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+modules:
+  - name: openmeerkat
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/openmeerkat /app/bin /app/share/applications /app/share/metainfo /app/share/icons/hicolor/512x512/apps
+      - cp -r bundle/* /app/openmeerkat/
+      - |
+        cat <<'EOF' > /app/bin/openmeerkat
+        #!/bin/sh
+        exec /app/openmeerkat/meerkat_app "$@"
+        EOF
+      - chmod 0755 /app/bin/openmeerkat /app/openmeerkat/meerkat_app
+      - install -Dm644 com.openmeerkat.OpenMeerkat.desktop /app/share/applications/com.openmeerkat.OpenMeerkat.desktop
+      - install -Dm644 com.openmeerkat.OpenMeerkat.metainfo.xml /app/share/metainfo/com.openmeerkat.OpenMeerkat.metainfo.xml
+      - install -Dm644 store-icon-512.png /app/share/icons/hicolor/512x512/apps/com.openmeerkat.OpenMeerkat.png
+    sources:
+      - type: dir
+        path: bundle
+        dest: bundle
+      - type: file
+        path: com.openmeerkat.OpenMeerkat.desktop
+      - type: file
+        path: com.openmeerkat.OpenMeerkat.metainfo.xml
+      - type: file
+        path: store-icon-512.png

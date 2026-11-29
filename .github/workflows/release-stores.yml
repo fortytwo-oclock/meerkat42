@@ -288,7 +288,7 @@ jobs:
           $agentOut = (Resolve-Path ".").Path + "\dist\windows\agents"
           New-Item -ItemType Directory -Force -Path $agentOut | Out-Null
           Push-Location ../..
-          python scripts/build_agent_artifacts.py --target windows-amd64 --target windows-arm64 --target windows-386 --output-dir "$agentOut"
+          python scripts/build_agent_artifacts.py --target windows-amd64 --target windows-arm64 --target windows-386 --version "v2.1.0" --output-dir "$agentOut"
           Pop-Location
 
           $msiDir = (Resolve-Path ".").Path + "\dist\windows\enterprise_msi"
@@ -370,6 +370,63 @@ jobs:
         with:
           name: openmeerkat-windows-enterprise-msi-kit
           path: apps/meerkat_app/dist/windows/enterprise_msi/**
+
+  linux-packages:
+    name: Build Linux Flatpak Desktop App & Native Agent Packages (.deb, .rpm, .apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install Linux desktop build & Flatpak dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libstdc++-12-dev flatpak flatpak-builder
+          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+      - name: Build Flutter Linux desktop release
+        working-directory: apps/meerkat_app
+        run: |
+          flutter pub get
+          flutter build linux --release
+      - name: Package OpenMeerkat Flatpak (.flatpak bundle)
+        run: |
+          STAGE="dist/linux/flatpak_stage"
+          mkdir -p "$STAGE" dist/linux/packages
+          cp -r apps/meerkat_app/build/linux/x64/release/bundle "$STAGE/bundle"
+          cp deploy/linux/flatpak/com.openmeerkat.OpenMeerkat.yml "$STAGE/"
+          cp deploy/linux/flatpak/com.openmeerkat.OpenMeerkat.desktop "$STAGE/"
+          cp deploy/linux/flatpak/com.openmeerkat.OpenMeerkat.metainfo.xml "$STAGE/"
+          cp apps/meerkat_app/assets/store-icon-512.png "$STAGE/store-icon-512.png"
+          flatpak-builder --user --force-clean --repo=dist/linux/flatpak-repo dist/linux/flatpak-build "$STAGE/com.openmeerkat.OpenMeerkat.yml"
+          flatpak build-bundle dist/linux/flatpak-repo dist/linux/packages/openmeerkat-linux-x86_64.flatpak com.openmeerkat.OpenMeerkat
+          ls -lh dist/linux/packages/openmeerkat-linux-x86_64.flatpak
+      - name: Build native .deb, .rpm, and .apk packages for meerkat-agent (amd64 + arm64)
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.1
+          NFPM="$(go env GOPATH)/bin/nfpm"
+          python3 scripts/build_agent_artifacts.py --target linux-amd64 --target linux-arm64 --version "v2.1.0" --output-dir dist/linux/agents
+          export NFPM_VERSION="2.1.0"
+          for arch in amd64 arm64; do
+            export NFPM_ARCH="$arch"
+            export NFPM_BIN="dist/linux/agents/control-plane-agent-linux-${arch}"
+            "$NFPM" package --config deploy/linux/nfpm-agent.yaml --packager deb --target "dist/linux/packages/meerkat-agent_2.1.0_${arch}.deb"
+            "$NFPM" package --config deploy/linux/nfpm-agent.yaml --packager rpm --target "dist/linux/packages/meerkat-agent-2.1.0.${arch}.rpm"
+            "$NFPM" package --config deploy/linux/nfpm-agent.yaml --packager apk --target "dist/linux/packages/meerkat-agent_2.1.0_${arch}.apk"
+          done
+          (cd dist/linux/packages && sha256sum * > SHA256SUMS.txt)
+          ls -lh dist/linux/packages/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmeerkat-linux-packages
+          path: dist/linux/packages/*
 
 
   apple-store-apps:
