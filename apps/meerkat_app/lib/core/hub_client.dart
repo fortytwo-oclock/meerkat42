@@ -230,4 +230,70 @@ class HubClient {
       maxNodes: (json['max_nodes'] as num?)?.toInt() ?? 3,
     );
   }
+
+  Future<({bool clerkEnabled, bool mobileBrowserAuthEnabled})>
+      getAuthProviders() async {
+    final json = await _request('GET', '/api/v1/auth/providers');
+    final clerk = json['clerk_enabled'] == true;
+    final mobile = json['mobile_browser_auth_enabled'] == true || clerk;
+    return (clerkEnabled: clerk, mobileBrowserAuthEnabled: mobile);
+  }
+
+  Future<({String state, String pollToken, String authUrl, String callbackScheme})>
+      startMobileBrowserAuth({
+    String? deviceName,
+    String? platform,
+  }) async {
+    final json = await _request('POST', '/api/v1/auth/mobile/start', body: {
+      if (deviceName != null && deviceName.isNotEmpty) 'device_name': deviceName,
+      if (platform != null && platform.isNotEmpty) 'platform': platform,
+    });
+    final state = json['state'] as String? ?? '';
+    final pollToken = json['poll_token'] as String? ?? '';
+    final authUrl = json['auth_url'] as String? ?? '';
+    if (state.isEmpty || pollToken.isEmpty || authUrl.isEmpty) {
+      throw HubApiException(500, 'Hub returned an incomplete mobile sign-in session');
+    }
+    return (
+      state: state,
+      pollToken: pollToken,
+      authUrl: authUrl,
+      callbackScheme: json['callback_scheme'] as String? ?? 'meerkat42',
+    );
+  }
+
+  Future<
+      ({
+        bool completed,
+        String token,
+        String tenantName,
+        String tenantSlug,
+        String email,
+      })> pollMobileBrowserAuth({
+    required String state,
+    required String pollToken,
+  }) async {
+    final json = await _request('POST', '/api/v1/auth/mobile/poll', body: {
+      'state': state,
+      'poll_token': pollToken,
+    });
+    final status = json['status'] as String? ?? 'pending';
+    if (status != 'completed') {
+      return (
+        completed: false,
+        token: '',
+        tenantName: '',
+        tenantSlug: '',
+        email: '',
+      );
+    }
+    final tenant = json['tenant'] as Map<String, dynamic>? ?? const {};
+    return (
+      completed: true,
+      token: json['token'] as String? ?? '',
+      tenantName: tenant['name'] as String? ?? 'OpenMeerkat Workspace',
+      tenantSlug: tenant['slug'] as String? ?? 'default',
+      email: json['email'] as String? ?? '',
+    );
+  }
 }

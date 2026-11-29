@@ -1,3 +1,4 @@
+import AuthenticationServices
 import BackgroundTasks
 import CoreLocation
 import Flutter
@@ -25,6 +26,7 @@ import UserNotifications
   private var pendingAlwaysEscalation = false
   private var lastBackgroundPostAt: Date = .distantPast
   private var bgObserversRegistered = false
+  private var authSession: ASWebAuthenticationSession?
 
   override func application(
     _ application: UIApplication,
@@ -179,6 +181,28 @@ import UserNotifications
         return
       }
       self.handleBackgroundChannelCall(call: call, result: result)
+    }
+
+    let authBrowserChannel = FlutterMethodChannel(
+      name: "com.fortytwooclock.meerkat/auth_browser",
+      binaryMessenger: messenger
+    )
+    authBrowserChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(nil)
+        return
+      }
+      if call.method == "openAuthSession" {
+        let args = call.arguments as? [String: Any]
+        guard let urlStr = args?["url"] as? String, !urlStr.isEmpty else {
+          result(FlutterError(code: "INVALID_URL", message: "Missing auth URL", details: nil))
+          return
+        }
+        let scheme = (args?["callback_scheme"] as? String) ?? "meerkat42"
+        self.openWebAuthSession(urlString: urlStr, callbackScheme: scheme, result: result)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
     }
   }
 
@@ -630,5 +654,84 @@ import UserNotifications
   func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
     let fallback = manager.location.map { locationToDictionary($0) }
     finishPending(with: fallback)
+  }
+
+  // MARK: - Clerk / Web Auth Session (ASWebAuthenticationSession)
+
+  private func openWebAuthSession(
+    urlString: String,
+    callbackScheme: String,
+    result: @escaping FlutterResult
+  ) {
+    guard let url = URL(string: urlString) else {
+      result(FlutterError(code: "INVALID_URL", message: "Invalid auth URL", details: nil))
+      return
+    }
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else {
+        result(nil)
+        return
+      }
+      self.authSession?.cancel()
+      let session = ASWebAuthenticationSession(
+        url: url,
+        callbackURLScheme: callbackScheme
+      ) { [weak self] callbackURL, error in
+        DispatchQueue.main.async {
+          self?.authSession = nil
+          if let callbackURL = callbackURL {
+            result([
+              "completed": true,
+              "callback_url": callbackURL.absoluteString,
+            ])
+          } else if let nsErr = error as NSError?,
+                    nsErr.domain == ASWebAuthenticationSessionErrorDomain,
+                    nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+            result(["cancelled": true])
+          } else {
+            result(
+              FlutterError(
+                code: "AUTH_SESSION_FAILED",
+                message: error?.localizedDescription ?? "Sign-in did not complete",
+                details: nil
+              )
+            )
+          }
+        }
+      }
+      if #available(iOS 13.0, *) {
+        session.presentationContextProvider = self
+        // Share Safari cookies so Google / Apple / Clerk 1-tap sign-in works seamlessly.
+        session.prefersEphemeralWebBrowserSession = false
+      }
+      self.authSession = session
+      if !session.start() {
+        self.authSession = nil
+        result(
+          FlutterError(
+            code: "AUTH_START_FAILED",
+            message: "Unable to present sign-in sheet",
+            details: nil
+          )
+        )
+      }
+    }
+  }
+}
+
+@available(iOS 13.0, *)
+extension AppDelegate: ASWebAuthenticationPresentationContextProviding {
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    let scenes = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+    for scene in scenes {
+      if let keyWindow = scene.windows.first(where: { $0.isKeyWindow }) {
+        return keyWindow
+      }
+    }
+    if let fallback = scenes.first?.windows.first {
+      return fallback
+    }
+    return ASPresentationAnchor()
   }
 }

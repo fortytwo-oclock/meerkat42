@@ -177,6 +177,69 @@ class ClerkAuthExchangeTest(unittest.TestCase):
                 self.assertEqual(r_link.status_code, 200, r_link.text)
                 self.assertFalse(r_link.json()["is_new_user"])
                 self.assertEqual(r_link.json()["tenant"]["id"], legacy_tenant_id)
+
+                # 6. Mobile browser handoff: start -> pending -> complete -> poll -> one-time burn
+                r_start = client.post(
+                    "/api/v1/auth/mobile/start",
+                    json={"platform": "ios", "device_name": "Kyle iPhone"},
+                )
+                self.assertEqual(r_start.status_code, 200, r_start.text)
+                m_start = r_start.json()
+                self.assertIn("/auth/mobile?state=", m_start["auth_url"])
+                self.assertEqual(m_start["callback_scheme"], "meerkat42")
+
+                r_pend = client.post(
+                    "/api/v1/auth/mobile/poll",
+                    json={"state": m_start["state"], "poll_token": m_start["poll_token"]},
+                )
+                self.assertEqual(r_pend.status_code, 200)
+                self.assertEqual(r_pend.json()["status"], "pending")
+
+                # Wrong poll_token is rejected
+                r_bad_poll = client.post(
+                    "/api/v1/auth/mobile/poll",
+                    json={"state": m_start["state"], "poll_token": "wrong-secret-token-123456"},
+                )
+                self.assertEqual(r_bad_poll.status_code, 401)
+
+                # Browser completes handoff with Clerk JWT
+                r_comp = client.post(
+                    "/api/v1/auth/mobile/complete",
+                    headers={"Authorization": f"Bearer {verified_jwt}"},
+                    json={"state": m_start["state"]},
+                )
+                self.assertEqual(r_comp.status_code, 200, r_comp.text)
+                self.assertEqual(
+                    r_comp.json()["redirect_url"],
+                    f"meerkat42://auth?state={m_start['state']}",
+                )
+
+                # Mobile app redeems Hub token once
+                r_done = client.post(
+                    "/api/v1/auth/mobile/poll",
+                    json={"state": m_start["state"], "poll_token": m_start["poll_token"]},
+                )
+                self.assertEqual(r_done.status_code, 200, r_done.text)
+                done_body = r_done.json()
+                self.assertEqual(done_body["status"], "completed")
+                self.assertEqual(done_body["email"], "legacy-link@example.com")
+                self.assertEqual(done_body["tenant"]["id"], legacy_tenant_id)
+                self.assertTrue(done_body["token"])
+
+                # Issued mobile token works immediately on /api/v1/auth/me
+                r_mobile_me = client.get(
+                    "/api/v1/auth/me",
+                    headers={"Authorization": f"Bearer {done_body['token']}"},
+                )
+                self.assertEqual(r_mobile_me.status_code, 200)
+                self.assertEqual(r_mobile_me.json()["tenant_id"], legacy_tenant_id)
+
+                # Second poll fails because session is burned after redemption
+                r_replay = client.post(
+                    "/api/v1/auth/mobile/poll",
+                    json={"state": m_start["state"], "poll_token": m_start["poll_token"]},
+                )
+                self.assertEqual(r_replay.status_code, 404)
         finally:
             async def _cleanup() -> None:
                 async with session_scope() as session:

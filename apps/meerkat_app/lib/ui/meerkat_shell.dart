@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -5,6 +6,7 @@ import 'dart:ui' show DisplayFeature, DisplayFeatureType;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/auth_browser_service.dart';
 import '../core/background_monitor_service.dart';
 import '../core/device_agent.dart';
 import '../core/device_location_service.dart';
@@ -41,6 +43,12 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   String _activeTier = 'community';
   bool _loading = false;
   bool _signingIn = false;
+  bool _clerkEnabled = true;
+  bool _browserAuthWaiting = false;
+  String? _pendingAuthHubUrl;
+  String? _pendingAuthState;
+  String? _pendingAuthPollToken;
+  Timer? _browserAuthPollTimer;
   bool _createAccountMode = false;
   bool _billingYearly = false;
   bool _storeBusy = false;
@@ -167,6 +175,9 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (_browserAuthWaiting) {
+        _pollBrowserAuthOnce();
+      }
       _refreshBackgroundStatus();
       if (_monitoringDesired && !_agent.isRunning && !_agentBusy) {
         final token = _config.enrollmentToken.isNotEmpty
@@ -260,10 +271,12 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
     }
     await _initStoreBilling();
     await _refreshBackgroundStatus();
+    await _detectAuthProviders();
   }
 
   @override
   void dispose() {
+    _browserAuthPollTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _agent.stop();
     _storeBilling.dispose();
@@ -465,6 +478,139 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
           _signingIn = false;
         });
       }
+    }
+  }
+
+  Future<void> _detectAuthProviders() async {
+    final hubUrl = _hubUrlCtrl.text.trim().isEmpty
+        ? _config.hubBaseUrl
+        : _hubUrlCtrl.text.trim();
+    try {
+      final client = HubClient(
+        config: HubConnectionConfig(hubBaseUrl: hubUrl, operatorToken: ''),
+      );
+      final providers = await client.getAuthProviders();
+      if (mounted) {
+        setState(() {
+          _clerkEnabled = providers.mobileBrowserAuthEnabled;
+        });
+      }
+    } catch (_) {
+      // Keep default visibility for OpenMeerkat Cloud if offline during startup
+    }
+  }
+
+  void _cancelBrowserAuth({String? message}) {
+    _browserAuthPollTimer?.cancel();
+    _browserAuthPollTimer = null;
+    _pendingAuthState = null;
+    _pendingAuthPollToken = null;
+    _pendingAuthHubUrl = null;
+    if (mounted) {
+      setState(() {
+        _browserAuthWaiting = false;
+        _signingIn = false;
+      });
+      if (message != null && message.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _pollBrowserAuthOnce() async {
+    final state = _pendingAuthState;
+    final pollToken = _pendingAuthPollToken;
+    final hubUrl = _pendingAuthHubUrl;
+    if (state == null || pollToken == null || hubUrl == null) return;
+    try {
+      final client = HubClient(
+        config: HubConnectionConfig(hubBaseUrl: hubUrl, operatorToken: ''),
+      );
+      final res = await client.pollMobileBrowserAuth(
+        state: state,
+        pollToken: pollToken,
+      );
+      if (!res.completed) return;
+
+      _browserAuthPollTimer?.cancel();
+      _browserAuthPollTimer = null;
+      _pendingAuthState = null;
+      _pendingAuthPollToken = null;
+      _pendingAuthHubUrl = null;
+      if (!mounted) return;
+
+      setState(() {
+        _browserAuthWaiting = false;
+        _signingIn = false;
+        _config = _config.copyWith(
+          hubBaseUrl: hubUrl,
+          operatorToken: res.token,
+        );
+        _hubUrlCtrl.text = hubUrl;
+        _operatorTokenCtrl.text = res.token;
+        _signedInLabel = '${res.tenantName} (${res.email})';
+        _createAccountMode = false;
+        _selectedIndex = 0;
+      });
+      await _persistLocalConfig();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Signed in to ${res.tenantName} as ${res.email}'),
+        ),
+      );
+      await _refreshAll();
+    } on HubApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 401) {
+        _cancelBrowserAuth(message: e.message);
+      }
+    } catch (_) {
+      // Transient network hiccup while browser is in foreground; next tick retries.
+    }
+  }
+
+  Future<void> _startClerkBrowserSignIn() async {
+    final hubUrl = _hubUrlCtrl.text.trim().isEmpty
+        ? 'https://app.openmeerkat.com'
+        : _hubUrlCtrl.text.trim();
+    setState(() {
+      _signingIn = true;
+      _browserAuthWaiting = true;
+      _error = null;
+    });
+    try {
+      final client = HubClient(
+        config: HubConnectionConfig(hubBaseUrl: hubUrl, operatorToken: ''),
+      );
+      final session = await client.startMobileBrowserAuth(
+        deviceName: _agent.nodeId,
+        platform: EmbeddedDeviceAgent.detectPlatform(),
+      );
+      _pendingAuthHubUrl = hubUrl;
+      _pendingAuthState = session.state;
+      _pendingAuthPollToken = session.pollToken;
+
+      _browserAuthPollTimer?.cancel();
+      _browserAuthPollTimer = Timer.periodic(
+        const Duration(milliseconds: 1500),
+        (_) => _pollBrowserAuthOnce(),
+      );
+
+      final outcome = await AuthBrowserService.openAuthSession(
+        url: session.authUrl,
+        callbackScheme: session.callbackScheme,
+      );
+      if (outcome == BrowserAuthLaunchOutcome.cancelled) {
+        _cancelBrowserAuth(message: 'Sign-in cancelled.');
+        return;
+      }
+      if (outcome == BrowserAuthLaunchOutcome.callbackReceived) {
+        await _pollBrowserAuthOnce();
+      }
+    } catch (e) {
+      _cancelBrowserAuth(message: 'Could not launch Clerk sign-in: $e');
     }
   }
 
@@ -1675,6 +1821,64 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
+                if (_clerkEnabled) ...[
+                  if (_browserAuthWaiting)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Text(
+                              'Finish signing in via your browser — this app will connect automatically.',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _cancelBrowserAuth(),
+                            child: const Text('Cancel'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _signingIn ? null : _startClerkBrowserSignIn,
+                        icon: const Icon(Icons.verified_user_outlined, size: 18),
+                        label: const Text(
+                          'Continue with Google, Apple or GitHub',
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(child: Divider()),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'or Hub email & password',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      const Expanded(child: Divider()),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 TextField(
                   controller: _hubUrlCtrl,
                   enabled: !_config.lockedByMdm && !_signingIn,

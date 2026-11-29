@@ -14,7 +14,7 @@ import {
   isClerkEnabled,
 } from "@/components/clerk-provider-bridge";
 
-const PUBLIC_PATHS = new Set(["/login", "/signup"]);
+const PUBLIC_PATHS = new Set(["/login", "/signup", "/auth/mobile"]);
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

@@ -4,8 +4,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
+import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
@@ -275,35 +277,103 @@ class ClerkExchangeRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=200)
 
 
-@router.get("/auth/providers")
-async def list_auth_providers() -> dict:
-    """Public discovery endpoint letting web & mobile apps detect whether Clerk is enabled."""
-    from hub.clerk_auth import derive_clerk_issuer, is_clerk_configured
-
-    settings = get_settings()
-    enabled = is_clerk_configured(settings)
-    return {
-        "clerk_enabled": enabled,
-        "clerk_publishable_key": settings.clerk_publishable_key.strip() if enabled else "",
-        "clerk_issuer": derive_clerk_issuer(settings) if enabled else "",
-        "password_auth_enabled": True,
-    }
+class MobileAuthStartRequest(BaseModel):
+    device_name: str | None = Field(default=None, max_length=120)
+    platform: str | None = Field(default=None, max_length=40)
 
 
-@router.post("/auth/clerk/exchange")
-async def exchange_clerk_session(
-    request: Request,
+class MobileAuthCompleteRequest(BaseModel):
+    state: str = Field(min_length=12, max_length=128)
+    clerk_token: str | None = Field(default=None, max_length=8192)
+
+
+class MobileAuthPollRequest(BaseModel):
+    state: str = Field(min_length=12, max_length=128)
+    poll_token: str = Field(min_length=16, max_length=256)
+
+
+# Short-lived mobile browser sign-in handoff store (Redis-backed when configured,
+# in-memory fallback for single-node self-hosted & test environments).
+_MOBILE_AUTH_SESSIONS: dict[str, dict] = {}
+_MOBILE_AUTH_TTL_PENDING = 600
+_MOBILE_AUTH_TTL_COMPLETED = 180
+
+
+def _mobile_auth_redis_key(state: str, settings) -> str:
+    return f"{settings.redis_prefix}:mobile_auth:{state}"
+
+
+async def _mobile_auth_store_put(state: str, data: dict, ttl_seconds: int, settings) -> None:
+    now = time.time()
+    payload = {**data, "_expires_at": now + ttl_seconds}
+    if settings.redis_url:
+        try:
+            import redis.asyncio as aioredis
+
+            client = aioredis.from_url(settings.redis_url, decode_responses=True)
+            try:
+                await client.set(_mobile_auth_redis_key(state, settings), json.dumps(payload), ex=ttl_seconds)
+                return
+            finally:
+                await client.aclose()
+        except Exception:
+            pass
+    # Prune expired in-memory sessions opportunistically
+    expired = [k for k, v in _MOBILE_AUTH_SESSIONS.items() if v.get("_expires_at", 0) <= now]
+    for k in expired:
+        _MOBILE_AUTH_SESSIONS.pop(k, None)
+    _MOBILE_AUTH_SESSIONS[state] = payload
+
+
+async def _mobile_auth_store_get(state: str, settings) -> dict | None:
+    if settings.redis_url:
+        try:
+            import redis.asyncio as aioredis
+
+            client = aioredis.from_url(settings.redis_url, decode_responses=True)
+            try:
+                raw = await client.get(_mobile_auth_redis_key(state, settings))
+                if raw:
+                    return json.loads(raw)
+                return None
+            finally:
+                await client.aclose()
+        except Exception:
+            pass
+    item = _MOBILE_AUTH_SESSIONS.get(state)
+    if not item:
+        return None
+    if item.get("_expires_at", 0) <= time.time():
+        _MOBILE_AUTH_SESSIONS.pop(state, None)
+        return None
+    return item
+
+
+async def _mobile_auth_store_delete(state: str, settings) -> None:
+    if settings.redis_url:
+        try:
+            import redis.asyncio as aioredis
+
+            client = aioredis.from_url(settings.redis_url, decode_responses=True)
+            try:
+                await client.delete(_mobile_auth_redis_key(state, settings))
+            finally:
+                await client.aclose()
+        except Exception:
+            pass
+    _MOBILE_AUTH_SESSIONS.pop(state, None)
+
+
+async def _exchange_clerk_jwt_for_session(
+    *,
+    raw_jwt: str,
+    session: AsyncSession,
     background: BackgroundTasks,
-    body: ClerkExchangeRequest | None = None,
-    session: AsyncSession = Depends(get_session),
+    workspace_name_override: str | None = None,
+    display_name_override: str | None = None,
+    token_prefix: str = "clerk",
 ) -> dict:
-    """Verify a Clerk RS256 session JWT and exchange it for a long-lived Hub session token.
-
-    - Matches existing accounts by `clerk_user_id`, or links seamlessly by verified `email`
-      (preserving existing devices, enrollment tokens, and Stripe subscriptions).
-    - Auto-provisions an isolated Tenant + Owner token for brand-new Clerk sign-ups.
-    - Works identically for OpenMeerkat Cloud web, OpenMeerkat mobile, and the Family & Friends app.
-    """
+    """Verify a Clerk RS256 session JWT and mint a scoped Hub API token."""
     from hub.clerk_auth import (
         ClerkAuthError,
         is_clerk_configured,
@@ -316,15 +386,6 @@ async def exchange_clerk_session(
             status_code=503,
             detail="Clerk authentication is not enabled on this Hub.",
         )
-
-    raw_jwt = ""
-    auth_header = request.headers.get("authorization", "")
-    if auth_header.lower().startswith("bearer "):
-        raw_jwt = auth_header[7:].strip()
-    if not raw_jwt and body and body.token:
-        raw_jwt = body.token.strip()
-    if not raw_jwt:
-        raise HTTPException(status_code=401, detail="Missing Clerk session token.")
 
     try:
         clerk_user = await verify_clerk_session_token(raw_jwt, settings)
@@ -366,18 +427,18 @@ async def exchange_clerk_session(
         is_new_user = True
         local_part = email.split("@", 1)[0]
         display_name = (
-            (body.display_name if body else None)
+            display_name_override
             or clerk_user.display_name
             or local_part
         ).strip()[:200] or local_part
         workspace_seed = (
-            (body.workspace_name if body else None)
+            workspace_name_override
             or clerk_user.org_slug
             or display_name
             or local_part
         )
         workspace_name = (
-            (body.workspace_name if body else None)
+            workspace_name_override
             or f"{display_name}'s Workspace"
         ).strip()[:200]
         slug = await _allocate_tenant_slug(session, workspace_seed)
@@ -422,7 +483,7 @@ async def exchange_clerk_session(
     tok, raw_token = await tokens_repo.create(
         session,
         tenant_id=tenant.id,
-        name=f"clerk:{email}",
+        name=f"{token_prefix}:{email}",
         role=role,
         group_id=None,
         created_by=email,
@@ -437,6 +498,7 @@ async def exchange_clerk_session(
         details={
             "clerk_user_id": clerk_user.clerk_user_id,
             "token_id": tok.id,
+            "source": token_prefix,
         },
     )
     await session.commit()
@@ -474,6 +536,181 @@ async def exchange_clerk_session(
             "slug": tenant.slug,
             "name": tenant.name,
         },
+    }
+
+
+@router.get("/auth/providers")
+async def list_auth_providers() -> dict:
+    """Public discovery endpoint letting web & mobile apps detect whether Clerk is enabled."""
+    from hub.clerk_auth import derive_clerk_issuer, is_clerk_configured
+
+    settings = get_settings()
+    enabled = is_clerk_configured(settings)
+    return {
+        "clerk_enabled": enabled,
+        "clerk_publishable_key": settings.clerk_publishable_key.strip() if enabled else "",
+        "clerk_issuer": derive_clerk_issuer(settings) if enabled else "",
+        "password_auth_enabled": True,
+        "mobile_browser_auth_enabled": enabled,
+    }
+
+
+@router.post("/auth/clerk/exchange")
+async def exchange_clerk_session(
+    request: Request,
+    background: BackgroundTasks,
+    body: ClerkExchangeRequest | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Verify a Clerk RS256 session JWT and exchange it for a long-lived Hub session token."""
+    raw_jwt = ""
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        raw_jwt = auth_header[7:].strip()
+    if not raw_jwt and body and body.token:
+        raw_jwt = body.token.strip()
+    if not raw_jwt:
+        raise HTTPException(status_code=401, detail="Missing Clerk session token.")
+
+    return await _exchange_clerk_jwt_for_session(
+        raw_jwt=raw_jwt,
+        session=session,
+        background=background,
+        workspace_name_override=body.workspace_name if body else None,
+        display_name_override=body.display_name if body else None,
+        token_prefix="clerk",
+    )
+
+
+@router.post("/auth/mobile/start")
+async def start_mobile_browser_auth(
+    request: Request,
+    body: MobileAuthStartRequest | None = None,
+) -> dict:
+    """Create a short-lived browser handoff session for native mobile/desktop Clerk sign-in."""
+    from hub.clerk_auth import is_clerk_configured
+
+    settings = get_settings()
+    if not is_clerk_configured(settings):
+        raise HTTPException(
+            status_code=503,
+            detail="Clerk authentication is not enabled on this Hub.",
+        )
+
+    state = secrets.token_urlsafe(24)
+    poll_token = secrets.token_urlsafe(32)
+    poll_hash = hashlib.sha256(poll_token.encode("utf-8")).hexdigest()
+
+    await _mobile_auth_store_put(
+        state,
+        {
+            "status": "pending",
+            "poll_token_hash": poll_hash,
+            "device_name": (body.device_name if body else None) or "",
+            "platform": (body.platform if body else None) or "",
+        },
+        _MOBILE_AUTH_TTL_PENDING,
+        settings,
+    )
+
+    base = (settings.cloud_primary_url or str(request.base_url)).rstrip("/")
+    return {
+        "state": state,
+        "poll_token": poll_token,
+        "auth_url": f"{base}/auth/mobile?state={state}",
+        "callback_scheme": "meerkat42",
+        "expires_in_seconds": _MOBILE_AUTH_TTL_PENDING,
+    }
+
+
+@router.post("/auth/mobile/complete")
+async def complete_mobile_browser_auth(
+    request: Request,
+    body: MobileAuthCompleteRequest,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    """Complete a pending mobile browser handoff using a verified Clerk session JWT."""
+    settings = get_settings()
+    pending = await _mobile_auth_store_get(body.state, settings)
+    if pending is None:
+        raise HTTPException(
+            status_code=404,
+            detail="This sign-in link has expired. Return to the OpenMeerkat app and start sign-in again.",
+        )
+    if pending.get("status") != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail="This sign-in request was already completed.",
+        )
+
+    raw_jwt = ""
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        raw_jwt = auth_header[7:].strip()
+    if not raw_jwt and body.clerk_token:
+        raw_jwt = body.clerk_token.strip()
+    if not raw_jwt:
+        raise HTTPException(status_code=401, detail="Missing Clerk session token.")
+
+    platform = str(pending.get("platform") or "mobile").strip().lower()[:24] or "mobile"
+    exchanged = await _exchange_clerk_jwt_for_session(
+        raw_jwt=raw_jwt,
+        session=session,
+        background=background,
+        token_prefix=f"clerk-{platform}",
+    )
+
+    await _mobile_auth_store_put(
+        body.state,
+        {
+            "status": "completed",
+            "poll_token_hash": pending["poll_token_hash"],
+            "token": exchanged["token"],
+            "email": exchanged["email"],
+            "display_name": exchanged["display_name"],
+            "tenant": exchanged["tenant"],
+        },
+        _MOBILE_AUTH_TTL_COMPLETED,
+        settings,
+    )
+
+    return {
+        "ok": True,
+        "email": exchanged["email"],
+        "display_name": exchanged["display_name"],
+        "tenant": exchanged["tenant"],
+        "redirect_url": f"meerkat42://auth?state={body.state}",
+    }
+
+
+@router.post("/auth/mobile/poll")
+async def poll_mobile_browser_auth(body: MobileAuthPollRequest) -> dict:
+    """Redeem a completed mobile browser sign-in session (one-time-use, secret poll_token bound)."""
+    settings = get_settings()
+    record = await _mobile_auth_store_get(body.state, settings)
+    if record is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Sign-in session expired. Please try again.",
+        )
+
+    expected_hash = str(record.get("poll_token_hash") or "")
+    actual_hash = hashlib.sha256(body.poll_token.encode("utf-8")).hexdigest()
+    if not expected_hash or not hmac.compare_digest(actual_hash, expected_hash):
+        raise HTTPException(status_code=401, detail="Invalid mobile auth session.")
+
+    if record.get("status") != "completed":
+        return {"status": "pending"}
+
+    # Burn one-time credentials immediately on redemption
+    await _mobile_auth_store_delete(body.state, settings)
+    return {
+        "status": "completed",
+        "token": record["token"],
+        "email": record["email"],
+        "display_name": record.get("display_name") or "",
+        "tenant": record["tenant"],
     }
 
 

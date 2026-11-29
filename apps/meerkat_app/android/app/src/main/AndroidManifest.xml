@@ -37,6 +37,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="meerkat42" android:host="enroll"/>
+                <data android:scheme="meerkat42" android:host="auth"/>
             </intent-filter>
         </activity>
         <service

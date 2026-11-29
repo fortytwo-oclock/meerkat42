@@ -27,6 +27,7 @@ class MainActivity : FlutterActivity() {
         private const val MANAGED_CONFIG_CHANNEL = "com.fortytwooclock.meerkat/managed_config"
         private const val LOCATION_CHANNEL = "com.fortytwooclock.meerkat/location"
         private const val BG_MONITOR_CHANNEL = "com.fortytwooclock.meerkat/background_monitor"
+        private const val AUTH_BROWSER_CHANNEL = "com.fortytwooclock.meerkat/auth_browser"
         private const val LOCATION_PERMISSION_REQUEST_CODE = 4242
         private const val BG_LOCATION_PERMISSION_REQUEST_CODE = 4243
         private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 4244
@@ -77,6 +78,28 @@ class MainActivity : FlutterActivity() {
             BG_MONITOR_CHANNEL
         ).setMethodCallHandler { call, result ->
             handleBackgroundMonitorCall(call, result)
+        }
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AUTH_BROWSER_CHANNEL
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "openAuthSession") {
+                val url = call.argument<String>("url")
+                if (url.isNullOrBlank()) {
+                    result.error("INVALID_URL", "Missing auth URL", null)
+                } else {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        startActivity(intent)
+                        result.success(mapOf("opened" to true))
+                    } catch (e: Exception) {
+                        result.error("BROWSER_ERROR", e.message ?: "Unable to open browser", null)
+                    }
+                }
+            } else {
+                result.notImplemented()
+            }
         }
     }
 

@@ -205,3 +205,101 @@ export function ClerkNavControls({
     </div>
   );
 }
+
+export function ClerkMobileAuthBridge({
+  stateParam,
+  onCompleted,
+  onError,
+}: {
+  stateParam: string;
+  onCompleted: (info: { email: string; tenantName: string; redirectUrl: string }) => void;
+  onError: (msg: string) => void;
+}) {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { signOut } = useClerk();
+  const completedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !stateParam || completedRef.current) return;
+    completedRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const jwt = await getToken();
+        if (!jwt) {
+          throw new Error("Could not obtain a Clerk session token. Please try signing in again.");
+        }
+        const res = await fetch("/api/v1/auth/mobile/complete", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${jwt}`,
+          },
+          body: JSON.stringify({ state: stateParam, clerk_token: jwt }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.detail || `Sign-in handoff failed (${res.status}).`);
+        }
+        if (cancelled) return;
+        onCompleted({
+          email: data.email || "",
+          tenantName: data.tenant?.name || "OpenMeerkat Workspace",
+          redirectUrl: data.redirect_url || `meerkat42://auth?state=${encodeURIComponent(stateParam)}`,
+        });
+      } catch (err) {
+        if (!cancelled) {
+          completedRef.current = false;
+          onError(err instanceof Error ? err.message : "Unable to finish sign-in.");
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, isSignedIn, stateParam, getToken, onCompleted, onError]);
+
+  if (!isLoaded) {
+    return (
+      <div className="py-8 text-center text-sm text-muted-foreground">
+        Loading OpenMeerkat sign-in…
+      </div>
+    );
+  }
+
+  if (isSignedIn) {
+    return (
+      <div className="space-y-3 py-4 text-center">
+        <p className="text-sm text-foreground">Completing sign-in for your OpenMeerkat app…</p>
+        <button
+          type="button"
+          onClick={() => {
+            completedRef.current = false;
+            void signOut({
+              redirectUrl: `/auth/mobile?state=${encodeURIComponent(stateParam)}`,
+            });
+          }}
+          className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          Use a different account
+        </button>
+      </div>
+    );
+  }
+
+  const returnUrl = `/auth/mobile?state=${encodeURIComponent(stateParam)}`;
+  return (
+    <div className="flex justify-center">
+      <SignIn
+        routing="hash"
+        forceRedirectUrl={returnUrl}
+        fallbackRedirectUrl={returnUrl}
+        signUpForceRedirectUrl={returnUrl}
+        signUpFallbackRedirectUrl={returnUrl}
+        appearance={clerkDarkAppearance}
+      />
+    </div>
+  );
+}
