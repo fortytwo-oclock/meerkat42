@@ -16,6 +16,11 @@ on:
         required: false
         default: "internal"
         type: string
+      play_status:
+        description: "Google Play release status (completed or draft for unreviewed draft apps)"
+        required: false
+        default: "completed"
+        type: string
       deploy_testflight:
         description: "Upload signed iOS .ipa to Apple TestFlight (when App Store Connect app record exists)"
         required: false
@@ -79,7 +84,7 @@ jobs:
           packageName: com.openmeerkat.circle
           releaseFiles: apps/meerkat_circle_app/dist/android/meerkat-circle-android.aab
           track: ${{ inputs.play_track || 'internal' }}
-          status: completed
+          status: ${{ inputs.play_status || 'completed' }}
       - uses: actions/upload-artifact@v4
         with:
           name: meerkat-circle-android-apk
