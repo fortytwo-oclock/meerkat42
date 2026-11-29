@@ -137,6 +137,47 @@ def _meshagent_uninstall(payload: dict) -> dict:
     return {}
 
 
+_VERSION_TAG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+_SHA256_HEX = re.compile(r"^[0-9A-Fa-f]{64}$")
+
+
+def _agent_update(payload: dict) -> dict:
+    allowed_keys = {"version", "download_url", "sha256", "restart"}
+    required_keys = {"version", "download_url", "sha256"}
+    if not set(payload).issubset(allowed_keys) or not required_keys.issubset(payload):
+        raise CommandPolicyError(
+            "agent_update requires version, download_url, sha256, and optional restart"
+        )
+    version = payload.get("version")
+    raw_url = payload.get("download_url")
+    sha256_hex = payload.get("sha256")
+    restart = payload.get("restart", True)
+
+    if not isinstance(version, str) or not _VERSION_TAG.fullmatch(version.strip()):
+        raise CommandPolicyError("invalid target version")
+    if not isinstance(raw_url, str) or len(raw_url.strip()) > 512:
+        raise CommandPolicyError("invalid download_url")
+    if not isinstance(sha256_hex, str) or not _SHA256_HEX.fullmatch(sha256_hex.strip()):
+        raise CommandPolicyError("sha256 must be a 64-character hex digest")
+    if not isinstance(restart, bool):
+        raise CommandPolicyError("restart must be a boolean")
+
+    from urllib.parse import urlsplit
+
+    url = raw_url.strip()
+    parsed = urlsplit(url)
+    is_local_http = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
+    if (parsed.scheme != "https" and not is_local_http) or not parsed.netloc:
+        raise CommandPolicyError("download_url must be a valid https:// URL")
+
+    return {
+        "version": version.strip(),
+        "download_url": url,
+        "sha256": sha256_hex.strip().lower(),
+        "restart": restart,
+    }
+
+
 POLICIES: dict[str, CommandPolicy] = {
     "ping": CommandPolicy(destructive=False, validate=_empty),
     "proxmox_start": CommandPolicy(destructive=False, validate=_proxmox_guest, timeout_seconds=120),
@@ -163,6 +204,9 @@ POLICIES: dict[str, CommandPolicy] = {
     ),
     "meshagent_uninstall": CommandPolicy(
         destructive=True, validate=_meshagent_uninstall, timeout_seconds=120
+    ),
+    "agent_update": CommandPolicy(
+        destructive=False, validate=_agent_update, timeout_seconds=180
     ),
 }
 

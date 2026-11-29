@@ -1096,6 +1096,75 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ compact }),
     }),
+  agentUpdatesLatest: (refresh = false) =>
+    j<{
+      latest_version: string;
+      release_url: string;
+      published_at: string | null;
+      repo: string;
+      has_checksums: boolean;
+      available_targets: string[];
+      fleet: {
+        total_nodes: number;
+        total_updatable: number;
+        online_updatable: number;
+        outdated_count: number;
+        up_to_date_count: number;
+      };
+      nodes: {
+        node_id: string;
+        hostname: string;
+        platform: string | null;
+        arch: string | null;
+        status: string;
+        online: boolean;
+        current_version: string | null;
+        eligible: boolean;
+        artifact_available: boolean;
+        target_filename: string | null;
+        outdated: boolean;
+      }[];
+    }>(`/api/v1/agent-updates/latest${refresh ? "?refresh=true" : ""}`),
+  agentUpdatesPush: (body: {
+    node_ids?: string[];
+    group_slug?: string;
+    version?: string;
+    only_outdated?: boolean;
+    include_offline?: boolean;
+    restart?: boolean;
+  }) =>
+    j<{
+      ok: boolean;
+      target_version: string;
+      release_url: string;
+      queued_count: number;
+      skipped_count: number;
+      queued: {
+        node_id: string;
+        hostname: string;
+        command_id: string;
+        status: string;
+        filename: string;
+        sha256: string;
+      }[];
+      skipped: { node_id: string; reason: string }[];
+    }>(`/api/v1/agent-updates/push`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  agentUpdateNode: (nodeId: string, body?: { version?: string; restart?: boolean }) =>
+    j<{
+      ok: boolean;
+      node_id: string;
+      command_id: string;
+      status: string;
+      target_version: string;
+      filename: string;
+      sha256: string;
+    }>(`/api/v1/agent-updates/nodes/${encodeURIComponent(nodeId)}`, {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
 };
 
 export interface RemoteAccessInstallCommands {

@@ -2,8 +2,9 @@ from fastapi import APIRouter
 
 from hub.api.v1 import (
     action1,
-    alerts,
     agent_tokens,
+    agent_updates,
+    alerts,
     auth,
     branding,
     billing,
@@ -48,6 +49,7 @@ api_router.include_router(platform_admin.router, tags=["platform-admin"])
 api_router.include_router(remote_access.router, tags=["remote-access"])
 api_router.include_router(alerts.router, tags=["alerts"])
 api_router.include_router(agent_tokens.router, tags=["agent-tokens"])
+api_router.include_router(agent_updates.router, tags=["agent-updates"])
 api_router.include_router(channels.router, tags=["channels"])
 api_router.include_router(commands.router, tags=["remote-commands"])
 api_router.include_router(emergency.router, tags=["emergency"])

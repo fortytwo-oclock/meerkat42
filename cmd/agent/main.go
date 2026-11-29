@@ -15,6 +15,7 @@ import (
 	"control-plane/pkg/dockerctl"
 	"control-plane/pkg/meshagent"
 	"control-plane/pkg/proxmox"
+	"control-plane/pkg/selfupdate"
 	"control-plane/pkg/telemetry"
 	"control-plane/pkg/tunnel"
 	"control-plane/pkg/vault"
@@ -128,6 +129,23 @@ func buildCommandHandler(proxmoxClient *proxmox.Client, dockerClient *dockerctl.
 			defer cancel()
 			log.Printf("[MeshAgent] Uninstalling remote access agent")
 			return meshagent.Uninstall(ctx)
+		case "agent_update":
+			version, _ := payload["version"].(string)
+			downloadURL, _ := payload["download_url"].(string)
+			sha256Hex, _ := payload["sha256"].(string)
+			restart := true
+			if r, ok := payload["restart"].(bool); ok {
+				restart = r
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+			defer cancel()
+			log.Printf("[SelfUpdate] Applying Hub-pushed update to %s from %s", version, downloadURL)
+			return selfupdate.Apply(ctx, telemetry.AgentVersion, selfupdate.Params{
+				Version:     version,
+				DownloadURL: downloadURL,
+				SHA256:      sha256Hex,
+				Restart:     restart,
+			}, nil)
 		default:
 			return nil, fmt.Errorf("unsupported action %q", action)
 		}
@@ -172,6 +190,7 @@ func main() {
 		}
 	}
 
+	selfupdate.CleanupPreviousBinary()
 	applyPlatformConfigDefaults()
 
 	log.Printf("=== Starting OpenMeerkat Edge Agent (%s, %s/%s) ===",

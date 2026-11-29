@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AddDeviceModal } from "@/components/add-device-modal";
 import { RemoteConsoleEmbed } from "@/components/remote-console-embed";
+import { AgentUpdatesPanel } from "@/components/agent-updates-panel";
 import { api, type Group, type RemoteAccessStatus } from "@/lib/api";
 import { DEDICATED_BOX_DETAIL, getPlanDetail, tierRank } from "@/lib/plans";
 
@@ -783,6 +784,10 @@ export default function PortalPage() {
               </span>
             </CardContent>
           </Card>
+
+          <div className="md:col-span-2">
+            <AgentUpdatesPanel />
+          </div>
         </div>
       )}
 

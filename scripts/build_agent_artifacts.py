@@ -47,6 +47,11 @@ def main() -> int:
         choices=sorted(TARGETS),
         help="build only this target (repeatable; default: all)",
     )
+    parser.add_argument(
+        "--version",
+        default="",
+        help="optional version string stamped into pkg/telemetry.AgentVersion via ldflags",
+    )
     args = parser.parse_args()
 
     go = args.go_binary or shutil.which("go")
@@ -57,6 +62,10 @@ def main() -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
     selected = args.target or list(TARGETS)
     manifest: list[str] = []
+
+    ldflags = "-s -w"
+    if args.version.strip():
+        ldflags += f" -X control-plane/pkg/telemetry.AgentVersion={args.version.strip()}"
 
     for target in selected:
         suffix = ".exe" if TARGETS[target]["GOOS"] == "windows" else ""
@@ -72,7 +81,7 @@ def main() -> int:
                     go,
                     "build",
                     "-trimpath",
-                    "-ldflags=-s -w",
+                    f"-ldflags={ldflags}",
                     "-o",
                     str(temporary),
                     "./cmd/agent",

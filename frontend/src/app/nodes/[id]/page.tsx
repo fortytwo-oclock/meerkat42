@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import {
   Activity,
+  ArrowUpCircle,
   Battery,
   Cpu,
   MapPin,
@@ -81,6 +82,8 @@ export default function NodeDetailPage() {
   const [emergencyGrant, setEmergencyGrant] = useState<string | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [editOpen, setEditOpen] = useState(false);
+  const [agentUpdateBusy, setAgentUpdateBusy] = useState(false);
+  const [agentUpdateMsg, setAgentUpdateMsg] = useState<{ text: string; error: boolean } | null>(null);
 
   const loadBackups = async () => {
     try {
@@ -343,6 +346,37 @@ export default function NodeDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {["linux", "windows", "darwin", "macos"].includes(
+            String(node.platform ?? node.os ?? "").toLowerCase(),
+          ) && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={agentUpdateBusy}
+              onClick={async () => {
+                setAgentUpdateBusy(true);
+                setAgentUpdateMsg(null);
+                try {
+                  const res = await api.agentUpdateNode(node.node_id, { restart: true });
+                  setAgentUpdateMsg({
+                    text: `Queued SHA-256 verified update to ${res.target_version} (${res.filename}). Agent will verify, swap binaries, and restart automatically.`,
+                    error: false,
+                  });
+                  void loadCommands();
+                } catch (e: unknown) {
+                  setAgentUpdateMsg({
+                    text: e instanceof Error ? e.message : "Failed to push agent update.",
+                    error: true,
+                  });
+                } finally {
+                  setAgentUpdateBusy(false);
+                }
+              }}
+            >
+              <ArrowUpCircle className="mr-1.5 h-3.5 w-3.5" />
+              {agentUpdateBusy ? "Updating…" : "Update Agent"}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -372,6 +406,18 @@ export default function NodeDetailPage() {
           <StatusBadge status={node.status} />
         </div>
       </header>
+
+      {agentUpdateMsg && (
+        <div
+          className={`rounded-md border px-3 py-2 text-xs ${
+            agentUpdateMsg.error
+              ? "border-destructive/40 bg-destructive/10 text-destructive"
+              : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+          }`}
+        >
+          {agentUpdateMsg.text}
+        </div>
+      )}
 
       {liveTailMsg && (
         <p className="text-xs text-muted-foreground">{liveTailMsg}</p>

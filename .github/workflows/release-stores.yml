@@ -62,7 +62,7 @@ jobs:
           cache: true
       - name: Build all 10 OS/arch targets
         run: |
-          python3 scripts/build_agent_artifacts.py --output-dir dist/agents
+          python3 scripts/build_agent_artifacts.py --output-dir dist/agents --version "${GITHUB_REF_NAME}"
           (cd dist/agents && sha256sum --check SHA256SUMS)
           for f in dist/agents/control-plane-agent-*; do
             cp "$f" "${f/control-plane-agent-/meerkat-agent-}"

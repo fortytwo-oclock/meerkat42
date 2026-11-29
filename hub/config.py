@@ -181,6 +181,10 @@ class Settings(BaseSettings):
     action1_org_id: str = ""
     action1_referral_url: str = "https://www.action1.com/free-edition/"
 
+    # --- Fleet Agent Over-the-Air Update Push --------------------------
+    agent_update_repo: str = "fortytwo-oclock/meerkat42"
+    agent_update_base_url: str = ""
+
     # --- Native / single-process static UI ----------------------------
     # Optional path to a pre-built static dashboard directory served at `/`
     # after `/api/*` routes for zero-Docker single-process deployments.

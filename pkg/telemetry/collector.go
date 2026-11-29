@@ -17,7 +17,7 @@ import (
 	"control-plane/pkg/proxmox"
 )
 
-const AgentVersion = "2.0.0-open-core"
+var AgentVersion = "2.1.0-open-core"
 
 // Collector pulls cross-platform system, network, disk, battery, storage, and
 // container metrics. OS-specific collection is delegated to host_*.go files.
