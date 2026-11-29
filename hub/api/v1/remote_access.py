@@ -28,6 +28,7 @@ from hub.repositories import nodes as nodes_repo
 from hub.repositories import remote as remote_repo
 from hub.services.meshcentral import (
     MeshCentralError,
+    build_console_url,
     build_install_commands,
     build_session_url,
     ensure_tenant_mesh,
@@ -536,4 +537,73 @@ async def create_remote_session(
         "node_id": node_id,
         "mesh_node_id": mesh_node_id,
         "mesh_group_id": ts.mesh_group_id,
+    }
+
+
+class ConsoleSessionRequest(BaseModel):
+    compact: bool = True
+
+
+@router.post("/remote-access/console-session")
+async def create_remote_console_session(
+    body: ConsoleSessionRequest | None = None,
+    session: AsyncSession = Depends(get_session),
+    tenant_id: str = Depends(get_tenant_id),
+    principal: Principal = Depends(require_admin),
+    lm: LicenseManager = Depends(get_tenant_license_manager),
+) -> dict:
+    """Mint a zero-login SSO URL for the tenant's full isolated MeshCentral console."""
+    settings = get_settings()
+    await _require_remote_access_entitlement(session, tenant_id, lm, principal)
+    if not is_meshcentral_configured(settings):
+        raise HTTPException(
+            status_code=503,
+            detail="MeshCentral server is not configured on this Hub.",
+        )
+
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+    try:
+        ts = await ensure_tenant_mesh(session, tenant, settings)
+    except MeshCentralError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    compact = True if body is None else body.compact
+    try:
+        url = build_console_url(
+            mesh_username=ts.mesh_username or "",
+            settings=settings,
+            hide=5 if compact else 0,
+        )
+        popout_url = build_console_url(
+            mesh_username=ts.mesh_username or "",
+            settings=settings,
+            hide=0,
+        )
+    except MeshCentralError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    await remote_repo.append_audit(
+        session,
+        tenant_id=tenant_id,
+        actor=principal.label,
+        action="remote_access.console_opened",
+        target_type="tenant",
+        target_id=tenant_id,
+        details={
+            "mesh_group_id": ts.mesh_group_id,
+            "mesh_username": ts.mesh_username,
+            "compact": compact,
+        },
+    )
+    await session.commit()
+    return {
+        "url": url,
+        "popout_url": popout_url,
+        "mesh_group_id": ts.mesh_group_id,
+        "mesh_group_hex": ts.mesh_group_hex,
+        "mesh_username": ts.mesh_username,
+        "install_commands": build_install_commands(ts.mesh_group_hex or "", settings),
     }

@@ -395,6 +395,77 @@ class Action1ApiAndMcpTest(unittest.TestCase):
                     self.assertIn("action1.deploy_updates", audit_actions)
                     self.assertIn("mcp.action1.deploy_updates", audit_actions)
 
+                    # Status exposes Action1's 200 free endpoints + signup URL
+                    st_res = client.get("/api/v1/integrations/action1/status", headers=owner_headers)
+                    self.assertEqual(st_res.status_code, 200, st_res.text)
+                    st_data = st_res.json()
+                    self.assertEqual(st_data["free_endpoints_included"], 200)
+                    self.assertTrue(st_data["signup_url"].startswith("https://"))
+
+                    # Generate ready-to-paste Action1 PowerShell script (mints scoped enrollment token)
+                    script_res = client.post(
+                        "/api/v1/integrations/action1/meerkat-script",
+                        headers=owner_headers,
+                        json={
+                            "group_slug": "default",
+                            "platform": "Windows",
+                            "device_class": "workstation",
+                            "token_expires_days": 14,
+                            "include_meshagent": False,
+                        },
+                    )
+                    self.assertEqual(script_res.status_code, 200, script_res.text)
+                    sc = script_res.json()
+                    self.assertEqual(sc["platform"], "Windows")
+                    self.assertEqual(sc["language"], "PowerShell")
+                    self.assertFalse(sc["includes_meshagent"])
+                    self.assertIn("OpenMeerkatAgent", sc["script"])
+                    self.assertIn("HKLM:\\SOFTWARE\\OpenMeerkat\\Agent", sc["script"])
+                    self.assertIn("cpa_", sc["script"])
+
+                    # Push OpenMeerkat Edge Agent via Action1 run_script API
+                    push_agent_res = client.post(
+                        "/api/v1/integrations/action1/deploy-meerkat-agent",
+                        headers=owner_headers,
+                        json={
+                            "name": "Rollout Meerkat Client",
+                            "group_slug": "default",
+                            "platform": "Windows",
+                            "device_class": "workstation",
+                            "endpoint_ids": ["ep-win-01"],
+                            "include_meshagent": False,
+                        },
+                    )
+                    self.assertEqual(push_agent_res.status_code, 202, push_agent_res.text)
+                    pa = push_agent_res.json()
+                    self.assertTrue(pa["ok"])
+                    self.assertEqual(pa["deployment"]["id"], "pol-live-99")
+                    self.assertEqual(pa["platform"], "Windows")
+                    self.assertEqual(pa["language"], "PowerShell")
+                    self.assertEqual(pa["targets"], [{"id": "ep-win-01", "type": "Endpoint"}])
+
+                    # Verify Action1 API received run_script policy payload
+                    run_script_posts = [
+                        r
+                        for r in recorded
+                        if r["method"] == "POST"
+                        and "/policies/instances/" in r["path"]
+                        and (r["body"] or {}).get("actions", [{}])[0].get("template_id") == "run_script"
+                    ]
+                    self.assertEqual(len(run_script_posts), 1)
+                    action_params = run_script_posts[0]["body"]["actions"][0]["params"]
+                    self.assertEqual(action_params["run_script_language"], "PowerShell")
+                    self.assertEqual(action_params["platform"], "Windows")
+                    self.assertIn("OpenMeerkatAgent", action_params["run_script_text"])
+
+                    # Viewer is blocked from generating/pushing agent rollout scripts
+                    viewer_script = client.post(
+                        "/api/v1/integrations/action1/meerkat-script",
+                        headers=viewer_headers,
+                        json={"platform": "Windows"},
+                    )
+                    self.assertEqual(viewer_script.status_code, 403)
+
                 if token_id:
                     client.delete(f"/api/v1/tokens/{token_id}", headers=owner_headers)
         finally:
@@ -409,6 +480,45 @@ class Action1ApiAndMcpTest(unittest.TestCase):
                 settings.action1_region,
                 settings.action1_org_id,
             ) = saved
+
+    def test_build_meerkat_deploy_script_all_platforms(self) -> None:
+        from hub.integrations.action1 import build_meerkat_deploy_script
+
+        plat, lang, win = build_meerkat_deploy_script(
+            platform="Windows",
+            hub_ws_url="wss://app.openmeerkat.com/api/v1/agent/stream",
+            enrollment_token="cpa_test_tok_123",
+            group_slug="prod",
+            device_class="server",
+            mesh_public_url="https://remote.openmeerkat.com",
+            mesh_group_hex="a" * 64,
+        )
+        self.assertEqual((plat, lang), ("Windows", "PowerShell"))
+        self.assertIn("$HubUrl = 'wss://app.openmeerkat.com/api/v1/agent/stream'", win)
+        self.assertIn("$AuthToken = 'cpa_test_tok_123'", win)
+        self.assertIn("$MeshGroupHex = '" + ("a" * 64) + "'", win)
+        self.assertIn("-fullinstall", win)
+
+        plat_l, lang_l, lin = build_meerkat_deploy_script(
+            platform="Linux",
+            hub_ws_url="wss://app.openmeerkat.com/api/v1/agent/stream",
+            enrollment_token="cpa_linux_tok",
+            group_slug="servers",
+            device_class="server",
+        )
+        self.assertEqual((plat_l, lang_l), ("Linux", "Bash"))
+        self.assertIn("https://meerkatnode.com/agent.sh", lin)
+        self.assertIn("meerkat-agent service install", lin)
+        self.assertNotIn("meshinstall.sh", lin)
+
+        plat_m, lang_m, mac = build_meerkat_deploy_script(
+            platform="macOS",
+            hub_ws_url="wss://app.openmeerkat.com/api/v1/agent/stream",
+            enrollment_token="cpa_mac_tok",
+            group_slug="laptops",
+        )
+        self.assertEqual((plat_m, lang_m), ("macOS", "Bash"))
+        self.assertIn("meerkat-agent-darwin-${BIN_ARCH}", mac)
 
 
 if __name__ == "__main__":

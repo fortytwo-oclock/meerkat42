@@ -685,6 +685,8 @@ export const api = {
       has_client_secret?: boolean;
       default_org_id: string | null;
       supported_regions: string[];
+      free_endpoints_included?: number;
+      signup_url?: string;
     }>(`/api/v1/integrations/action1/status`),
   updateAction1Config: (body: {
     region: string;
@@ -700,6 +702,8 @@ export const api = {
       has_client_secret?: boolean;
       default_org_id: string | null;
       supported_regions: string[];
+      free_endpoints_included?: number;
+      signup_url?: string;
     }>(`/api/v1/integrations/action1/config`, {
       method: "PUT",
       body: JSON.stringify(body),
@@ -713,6 +717,8 @@ export const api = {
       has_client_secret?: boolean;
       default_org_id: string | null;
       supported_regions: string[];
+      free_endpoints_included?: number;
+      signup_url?: string;
     }>(`/api/v1/integrations/action1/config`, { method: "DELETE" }),
   action1Endpoints: () =>
     j<{ org_id: string; total: number; items: Record<string, unknown>[] }>(
@@ -739,6 +745,52 @@ export const api = {
         body: JSON.stringify(body),
       },
     ),
+  action1GenerateMeerkatScript: (body: {
+    group_slug?: string;
+    platform?: "Windows" | "Linux" | "macOS";
+    device_class?: "workstation" | "server";
+    token_expires_days?: number | null;
+    include_meshagent?: boolean;
+  }) =>
+    j<{
+      platform: "Windows" | "Linux" | "macOS";
+      language: string;
+      group_slug: string;
+      device_class: string;
+      token_id: string;
+      expires_at: string | null;
+      hub_ws_url: string;
+      includes_meshagent: boolean;
+      script: string;
+    }>(`/api/v1/integrations/action1/meerkat-script`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  action1DeployMeerkatAgent: (body: {
+    name?: string;
+    group_slug?: string;
+    platform?: "Windows" | "Linux" | "macOS";
+    device_class?: "workstation" | "server";
+    endpoint_ids?: string[];
+    group_ids?: string[];
+    token_expires_days?: number | null;
+    include_meshagent?: boolean;
+  }) =>
+    j<{
+      ok: boolean;
+      org_id: string;
+      platform: "Windows" | "Linux" | "macOS";
+      language: string;
+      group_slug: string;
+      token_id: string;
+      includes_meshagent: boolean;
+      script: string;
+      targets: { id: string; type: string }[];
+      deployment: Record<string, unknown>;
+    }>(`/api/v1/integrations/action1/deploy-meerkat-agent`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   registerAccount: (body: {
     email: string;
@@ -1023,6 +1075,26 @@ export const api = {
     }>(`/api/v1/remote-access/nodes/${encodeURIComponent(nodeId)}/session`, {
       method: "POST",
       body: JSON.stringify({ mode }),
+    }),
+  remoteAccessConsoleSession: (compact = true) =>
+    j<{
+      url: string;
+      popout_url: string;
+      mesh_group_id: string;
+      mesh_group_hex: string;
+      mesh_username: string;
+      install_commands: {
+        server_url: string;
+        mesh_id_hex: string;
+        linux_sh: string;
+        macos_sh: string;
+        windows_ps1: string;
+        msh_url: string;
+        host: string;
+      };
+    }>(`/api/v1/remote-access/console-session`, {
+      method: "POST",
+      body: JSON.stringify({ compact }),
     }),
 };
 

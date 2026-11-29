@@ -27,6 +27,7 @@ const cfg = {
     tlsOffload: true,
     trustedProxy: "172.16.0.0/12,10.0.0.0/8,127.0.0.1",
     allowFraming: true,
+    sessionSameSite: "none",
     selfUpdate: false,
     agentPong: 300,
     minify: true,
@@ -35,6 +36,7 @@ const cfg = {
     "": {
       title: "OpenMeerkat Remote",
       title2: "Tenant-Isolated Remote Support",
+      welcomeText: "Access your tenant-isolated Remote Console directly inside the OpenMeerkat Portal (https://app.openmeerkat.com/remote) with automatic SSO.",
       newAccounts: false,
       certUrl: `https://${host}:443/`,
       allowedOrigin: [`https://${primaryDomain}`, `https://${host}`],
@@ -50,18 +52,19 @@ fs.writeFileSync("/opt/meshcentral/meshcentral-data/config.json", JSON.stringify
 console.log("[MeshCentral] Wrote config.json for host:", host);
 JS
 
-# Ensure internal OpenMeerkat Hub service admin exists (idempotent; ignored if already created)
+# Ensure internal OpenMeerkat Hub service admin exists (idempotent)
 if [ -n "${MC_ADMIN_PASS}" ] && [ ! -f "${DATA_DIR}/.omk_admin_seeded" ]; then
   echo "[MeshCentral] Bootstrapping internal Hub admin account '${MC_ADMIN_USER}'..."
-  node /opt/meshcentral/node_modules/meshcentral \
+  if node /opt/meshcentral/meshcentral/meshcentral.js \
     --datapath "${DATA_DIR}" \
     --createaccount "${MC_ADMIN_USER}" \
     --pass "${MC_ADMIN_PASS}" \
-    --name "OpenMeerkat Hub Service" || true
-  node /opt/meshcentral/node_modules/meshcentral \
-    --datapath "${DATA_DIR}" \
-    --adminaccount "${MC_ADMIN_USER}" || true
-  touch "${DATA_DIR}/.omk_admin_seeded"
+    --name "OpenMeerkat Hub Service"; then
+    node /opt/meshcentral/meshcentral/meshcentral.js \
+      --datapath "${DATA_DIR}" \
+      --adminaccount "${MC_ADMIN_USER}" || true
+    touch "${DATA_DIR}/.omk_admin_seeded"
+  fi
 fi
 
-exec node /opt/meshcentral/node_modules/meshcentral --datapath "${DATA_DIR}"
+exec node /opt/meshcentral/meshcentral/meshcentral.js --datapath "${DATA_DIR}"

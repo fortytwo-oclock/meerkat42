@@ -298,3 +298,254 @@ class Action1Client:
             "scope": action_params["scope"],
             "deployment": created,
         }
+
+    async def run_script(
+        self,
+        *,
+        org_id: str | None = None,
+        name: str = "Deploy OpenMeerkat Edge Agent",
+        script_text: str,
+        platform: str = "Windows",
+        endpoint_ids: list[str] | None = None,
+        group_ids: list[str] | None = None,
+        retry_minutes: int = 1440,
+    ) -> dict[str, Any]:
+        """Create an on-demand Action1 `run_script` policy instance."""
+        oid = await self.resolve_org_id(org_id)
+        norm_platform = _normalize_platform(platform)
+        script_language = "PowerShell" if norm_platform == "Windows" else "Bash"
+
+        targets: list[dict[str, str]] = []
+        for eid in endpoint_ids or []:
+            clean = eid.strip()
+            if clean:
+                targets.append({"id": clean, "type": "Endpoint"})
+        for gid in group_ids or []:
+            clean = gid.strip()
+            if clean:
+                targets.append({"id": clean, "type": "EndpointGroup"})
+        if not targets:
+            targets = [{"id": "ALL", "type": "EndpointGroup"}]
+
+        payload = {
+            "name": name[:200],
+            "retry_minutes": str(max(15, min(int(retry_minutes), 10080))),
+            "endpoints": targets,
+            "actions": [
+                {
+                    "name": "Run PowerShell" if norm_platform == "Windows" else "Run Bash",
+                    "template_id": "run_script",
+                    "params": {
+                        "display_summary": name[:200],
+                        "condition_script_text": "",
+                        "condition_script_language": script_language,
+                        "run_script_params": [],
+                        "run_script_text": script_text,
+                        "run_script_language": script_language,
+                        "reboot_exit_codes": "365",
+                        "reboot_options": {
+                            "auto_reboot": "no",
+                            "show_message": "no",
+                            "message_text": "",
+                            "timeout": 240,
+                        },
+                        "platform": norm_platform,
+                    },
+                }
+            ],
+        }
+        created = await self._request("POST", f"/policies/instances/{oid}", json_body=payload)
+        return {
+            "org_id": oid,
+            "targets": targets,
+            "platform": norm_platform,
+            "language": script_language,
+            "deployment": created,
+        }
+
+
+ACTION1_FREE_ENDPOINTS = 200
+DEFAULT_AGENT_RELEASE_BASE = (
+    "https://github.com/fortytwo-oclock/meerkat42/releases/latest/download"
+)
+DEFAULT_LINUX_INSTALLER_URL = "https://meerkatnode.com/agent.sh"
+
+
+def _normalize_platform(platform: str) -> str:
+    low = (platform or "Windows").strip().lower()
+    if low in ("windows", "win", "win32", "win64"):
+        return "Windows"
+    if low in ("linux", "ubuntu", "debian", "rhel"):
+        return "Linux"
+    if low in ("macos", "darwin", "mac", "osx"):
+        return "macOS"
+    raise Action1Error(
+        f"Unsupported deployment platform '{platform}'. Choose Windows, Linux, or macOS.",
+        status_code=422,
+    )
+
+
+def _ps_single_quote(value: str) -> str:
+    return value.replace("\r", "").replace("\n", "").replace("'", "''")
+
+
+def _sh_single_quote(value: str) -> str:
+    return "'" + value.replace("\r", "").replace("\n", "").replace("'", "'\"'\"'") + "'"
+
+
+def build_meerkat_deploy_script(
+    *,
+    platform: str,
+    hub_ws_url: str,
+    enrollment_token: str,
+    group_slug: str = "default",
+    device_class: str = "workstation",
+    release_base_url: str = DEFAULT_AGENT_RELEASE_BASE,
+    mesh_public_url: str | None = None,
+    mesh_group_hex: str | None = None,
+) -> tuple[str, str, str]:
+    """Build an idempotent Action1 deployment script for the OpenMeerkat Edge Agent.
+
+    Returns ``(normalized_platform, script_language, script_text)``.
+    Optionally appends tenant-isolated MeshAgent installation when both
+    ``mesh_public_url`` and ``mesh_group_hex`` are supplied.
+    """
+    norm_platform = _normalize_platform(platform)
+    safe_group = (group_slug or "default").strip() or "default"
+    safe_class = "server" if (device_class or "").strip().lower() == "server" else "workstation"
+    base = release_base_url.rstrip("/")
+    include_mesh = bool(mesh_public_url and mesh_group_hex)
+
+    if norm_platform == "Windows":
+        ps_hub = _ps_single_quote(hub_ws_url)
+        ps_tok = _ps_single_quote(enrollment_token)
+        ps_grp = _ps_single_quote(safe_group)
+        ps_cls = _ps_single_quote(safe_class)
+        ps_base = _ps_single_quote(base)
+
+        lines = [
+            "# OpenMeerkat Edge Agent Deployment Script for Action1 (Windows)",
+            "$ErrorActionPreference = 'Stop'",
+            "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
+            "",
+            f"$HubUrl = '{ps_hub}'",
+            f"$AuthToken = '{ps_tok}'",
+            f"$ClientGroup = '{ps_grp}'",
+            f"$DeviceClass = '{ps_cls}'",
+            "$InstallDir = 'C:\\Program Files\\OpenMeerkat'",
+            "$BinPath = Join-Path $InstallDir 'meerkat-agent.exe'",
+            "$ServiceName = 'OpenMeerkatAgent'",
+            "",
+            "$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }",
+            f"$DownloadUrl = '{ps_base}/meerkat-agent-windows-' + $Arch + '.exe'",
+            "",
+            "New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null",
+            "",
+            "$existingSvc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue",
+            "if ($existingSvc -and $existingSvc.Status -ne 'Stopped') {",
+            "    Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue",
+            "    Start-Sleep -Seconds 2",
+            "}",
+            "",
+            "Invoke-WebRequest -UseBasicParsing -Uri $DownloadUrl -OutFile $BinPath",
+            "",
+            "$RegPath = 'HKLM:\\SOFTWARE\\OpenMeerkat\\Agent'",
+            "New-Item -Path $RegPath -Force | Out-Null",
+            "Set-ItemProperty -Path $RegPath -Name 'HubURL' -Value $HubUrl",
+            "Set-ItemProperty -Path $RegPath -Name 'AuthToken' -Value $AuthToken",
+            "Set-ItemProperty -Path $RegPath -Name 'ClientGroup' -Value $ClientGroup",
+            "Set-ItemProperty -Path $RegPath -Name 'DeviceClass' -Value $DeviceClass",
+            "",
+            "if (-not $existingSvc) {",
+            "    New-Service -Name $ServiceName -BinaryPathName \"`\"$BinPath`\"\" -DisplayName 'OpenMeerkat Edge Agent' -StartupType Automatic | Out-Null",
+            "} else {",
+            "    & sc.exe config $ServiceName binPath= \"`\"$BinPath`\"\" start= auto | Out-Null",
+            "}",
+            "& sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/restart/30000 | Out-Null",
+            "Start-Service -Name $ServiceName",
+            "Write-Output \"OpenMeerkat Edge Agent installed and started ($Arch).\"",
+        ]
+        if include_mesh:
+            ps_mesh_url = _ps_single_quote(mesh_public_url.rstrip("/"))  # type: ignore[union-attr]
+            ps_mesh_hex = _ps_single_quote(mesh_group_hex)  # type: ignore[arg-type]
+            lines.extend(
+                [
+                    "",
+                    "# Optional: Install tenant-isolated OpenMeerkat Remote Access (MeshAgent)",
+                    f"$MeshServer = '{ps_mesh_url}'",
+                    f"$MeshGroupHex = '{ps_mesh_hex}'",
+                    "$MeshAgentId = if ($Arch -eq 'arm64') { 43 } else { 4 }",
+                    "$MeshTmp = Join-Path $env:TEMP 'omk-meshagent'",
+                    "New-Item -ItemType Directory -Force -Path $MeshTmp | Out-Null",
+                    "Invoke-WebRequest -UseBasicParsing -Uri \"$MeshServer/meshagents?id=$MeshAgentId\" -OutFile (Join-Path $MeshTmp 'meshagent.exe')",
+                    "Invoke-WebRequest -UseBasicParsing -Uri \"$MeshServer/meshsettings?id=$MeshGroupHex\" -OutFile (Join-Path $MeshTmp 'meshagent.msh')",
+                    "& (Join-Path $MeshTmp 'meshagent.exe') -fullinstall",
+                    "Remove-Item -Recurse -Force $MeshTmp -ErrorAction SilentlyContinue",
+                    "Write-Output 'OpenMeerkat Remote Access (MeshAgent) installed.'",
+                ]
+            )
+        return norm_platform, "PowerShell", "\n".join(lines) + "\n"
+
+    if norm_platform == "Linux":
+        lines = [
+            "#!/usr/bin/env bash",
+            "# OpenMeerkat Edge Agent Deployment Script for Action1 (Linux)",
+            "set -euo pipefail",
+            "",
+            f"curl -fsSL {_sh_single_quote(DEFAULT_LINUX_INSTALLER_URL)} | bash",
+            "",
+            f"export HUB_URL={_sh_single_quote(hub_ws_url)}",
+            f"export AUTH_TOKEN={_sh_single_quote(enrollment_token)}",
+            f"export CLIENT_GROUP={_sh_single_quote(safe_group)}",
+            f"export DEVICE_CLASS={_sh_single_quote(safe_class)}",
+            "/usr/local/bin/meerkat-agent service install",
+            'echo "OpenMeerkat Edge Agent installed and started."',
+        ]
+        if include_mesh:
+            mc_url = mesh_public_url.rstrip("/")  # type: ignore[union-attr]
+            lines.extend(
+                [
+                    "",
+                    "# Optional: Install tenant-isolated OpenMeerkat Remote Access (MeshAgent)",
+                    f"wget -qO /tmp/omk-meshinstall.sh {_sh_single_quote(f'{mc_url}/meshagents?script=1')}",
+                    "chmod 755 /tmp/omk-meshinstall.sh",
+                    f"/tmp/omk-meshinstall.sh {_sh_single_quote(mc_url)} {_sh_single_quote(mesh_group_hex or '')}",
+                    "rm -f /tmp/omk-meshinstall.sh",
+                    'echo "OpenMeerkat Remote Access (MeshAgent) installed."',
+                ]
+            )
+        return norm_platform, "Bash", "\n".join(lines) + "\n"
+
+    # macOS
+    lines = [
+        "#!/usr/bin/env bash",
+        "# OpenMeerkat Edge Agent Deployment Script for Action1 (macOS)",
+        "set -euo pipefail",
+        "",
+        'ARCH="$(uname -m)"',
+        'if [ "$ARCH" = "arm64" ]; then BIN_ARCH="arm64"; else BIN_ARCH="amd64"; fi',
+        f"curl -fsSL {_sh_single_quote(base)}/meerkat-agent-darwin-${{BIN_ARCH}} -o /usr/local/bin/meerkat-agent",
+        "chmod 755 /usr/local/bin/meerkat-agent",
+        "",
+        f"export HUB_URL={_sh_single_quote(hub_ws_url)}",
+        f"export AUTH_TOKEN={_sh_single_quote(enrollment_token)}",
+        f"export CLIENT_GROUP={_sh_single_quote(safe_group)}",
+        f"export DEVICE_CLASS={_sh_single_quote(safe_class)}",
+        "/usr/local/bin/meerkat-agent service install",
+        'echo "OpenMeerkat Edge Agent installed and started."',
+    ]
+    if include_mesh:
+        mc_url = mesh_public_url.rstrip("/")  # type: ignore[union-attr]
+        lines.extend(
+            [
+                "",
+                "# Optional: Install tenant-isolated OpenMeerkat Remote Access (MeshAgent)",
+                f"curl -fsSL {_sh_single_quote(f'{mc_url}/meshagents?script=1')} -o /tmp/omk-meshinstall.sh",
+                "chmod 755 /tmp/omk-meshinstall.sh",
+                f"/tmp/omk-meshinstall.sh {_sh_single_quote(mc_url)} {_sh_single_quote(mesh_group_hex or '')}",
+                "rm -f /tmp/omk-meshinstall.sh",
+                'echo "OpenMeerkat Remote Access (MeshAgent) installed."',
+            ]
+        )
+    return norm_platform, "Bash", "\n".join(lines) + "\n"
+

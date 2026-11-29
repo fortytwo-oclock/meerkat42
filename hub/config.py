@@ -179,6 +179,7 @@ class Settings(BaseSettings):
     action1_client_id: str = ""
     action1_client_secret: str = ""
     action1_org_id: str = ""
+    action1_referral_url: str = "https://www.action1.com/free-edition/"
 
     # --- Native / single-process static UI ----------------------------
     # Optional path to a pre-built static dashboard directory served at `/`

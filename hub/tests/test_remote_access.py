@@ -145,6 +145,19 @@ class MeshCentralRemoteAccessTest(unittest.TestCase):
                 self.assertEqual(adduser_call["action"], "adduser")
                 self.assertEqual(adduser_call["siteadmin"], 0)
 
+                # Full integrated MeshCentral console SSO session mints tenant-scoped URL
+                con_res = client.post(
+                    "/api/v1/remote-access/console-session",
+                    headers=headers_a,
+                    json={"compact": True},
+                )
+                self.assertEqual(con_res.status_code, 200, con_res.text)
+                con_body = con_res.json()
+                self.assertIn("login=", con_body["url"])
+                self.assertIn("hide=5", con_body["url"])
+                self.assertNotIn("hide=", con_body["popout_url"])
+                self.assertEqual(con_body["mesh_username"], body["mesh_username"])
+
 
 if __name__ == "__main__":
     unittest.main()

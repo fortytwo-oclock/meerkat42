@@ -416,6 +416,29 @@ def build_session_url(
     return f"{base}/?{qs}"
 
 
+def build_console_url(
+    *,
+    mesh_username: str,
+    settings: Settings,
+    hide: int = 5,
+) -> str:
+    """Create a signed zero-login SSO URL for the tenant's full isolated MeshCentral console.
+
+    `hide=5` (masthead + footer) seamlessly embeds the full MeshCentral workspace
+    (My Devices, Device Groups, Desktop/Terminal/Files, My Files, My Events, Agent
+    Downloads) inside the OpenMeerkat Portal while keeping the session locked strictly
+    to this tenant's non-admin MeshCentral user (`siteadmin=0`).
+    """
+    if not is_meshcentral_configured(settings):
+        raise MeshCentralError("MeshCentral is not configured on this Hub")
+    login_token = encode_login_token(mesh_username, settings.meshcentral_login_cookie_key)
+    base = settings.meshcentral_public_url.strip().rstrip("/")
+    params: dict[str, Any] = {"login": login_token}
+    if hide:
+        params["hide"] = int(hide)
+    return f"{base}/?{urlencode(params)}"
+
+
 def build_install_commands(
     mesh_group_hex: str,
     settings: Settings,

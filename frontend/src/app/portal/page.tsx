@@ -21,14 +21,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AddDeviceModal } from "@/components/add-device-modal";
+import { RemoteConsoleEmbed } from "@/components/remote-console-embed";
 import { api, type Group, type RemoteAccessStatus } from "@/lib/api";
 import { DEDICATED_BOX_DETAIL, getPlanDetail, tierRank } from "@/lib/plans";
 
 type PortalData = Awaited<ReturnType<typeof api.portalSummary>>;
-type PortalTab = "overview" | "plans" | "edge";
+type PortalTab = "overview" | "remote" | "plans" | "edge";
 
 const PORTAL_TABS: { id: PortalTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Workspace Overview", icon: LayoutDashboard },
+  { id: "remote", label: "Remote Console", icon: Monitor },
   { id: "plans", label: "Plans & Scaling", icon: CreditCard },
   { id: "edge", label: "Connect, Edge & Alerts", icon: Activity },
 ];
@@ -302,6 +304,15 @@ export default function PortalPage() {
                     <ExternalLink className="h-3.5 w-3.5" />
                   </Button>
                 )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full justify-between"
+                  onClick={() => setActiveTab("remote")}
+                >
+                  Open Integrated Remote Console
+                  <Monitor className="h-3.5 w-3.5" />
+                </Button>
               </CardContent>
             </Card>
           </div>
@@ -325,7 +336,12 @@ export default function PortalPage() {
       )}
 
       {/* ====================================================================
-          TAB 2: PLANS & SCALING
+          TAB 2: INTEGRATED REMOTE CONSOLE (MESHCENTRAL)
+         ==================================================================== */}
+      {activeTab === "remote" && <RemoteConsoleEmbed />}
+
+      {/* ====================================================================
+          TAB 3: PLANS & SCALING
          ==================================================================== */}
       {activeTab === "plans" && (
         <div className="space-y-6">

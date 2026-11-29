@@ -303,6 +303,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 </Link>
                 <span>·</span>
                 <Link
+                  href="/remote"
+                  className={`hover:text-foreground ${pathname === "/remote" ? "font-medium text-foreground" : ""}`}
+                >
+                  Remote Console
+                </Link>
+                <span>·</span>
+                <Link
                   href="/map"
                   className={`hover:text-foreground ${pathname === "/map" ? "font-medium text-foreground" : ""}`}
                 >
