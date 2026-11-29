@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"fmt"
 	"os"
@@ -9,7 +10,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"control-plane/pkg/meshagent"
 )
+
+const defaultMeshServerURL = "https://remote.openmeerkat.com"
 
 func xmlEscape(s string) string {
 	var buf bytes.Buffer
@@ -21,21 +27,49 @@ func sanitizeEnvValue(s string) string {
 	return strings.NewReplacer("\r", "", "\n", "").Replace(s)
 }
 
-func renderEnvFile(hubURL, authToken, deviceClass string) string {
-	return fmt.Sprintf("HUB_URL=%s\nAUTH_TOKEN=%s\nDEVICE_CLASS=%s\n",
-		sanitizeEnvValue(hubURL),
-		sanitizeEnvValue(authToken),
-		sanitizeEnvValue(deviceClass),
-	)
+func renderEnvFile(hubURL, authToken, clientGroup, deviceClass, meshServerURL, meshIDHex string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "HUB_URL=%s\n", sanitizeEnvValue(hubURL))
+	fmt.Fprintf(&b, "AUTH_TOKEN=%s\n", sanitizeEnvValue(authToken))
+	if strings.TrimSpace(clientGroup) != "" {
+		fmt.Fprintf(&b, "CLIENT_GROUP=%s\n", sanitizeEnvValue(clientGroup))
+	}
+	fmt.Fprintf(&b, "DEVICE_CLASS=%s\n", sanitizeEnvValue(deviceClass))
+	if strings.TrimSpace(meshIDHex) != "" {
+		srv := strings.TrimSpace(meshServerURL)
+		if srv == "" {
+			srv = defaultMeshServerURL
+		}
+		fmt.Fprintf(&b, "MESH_SERVER_URL=%s\n", sanitizeEnvValue(srv))
+		fmt.Fprintf(&b, "MESH_ID_HEX=%s\n", sanitizeEnvValue(meshIDHex))
+	}
+	return b.String()
 }
 
-func renderServiceDefinition(binPath, hubURL, authToken, deviceClass string) (string, string) {
+func renderServiceDefinition(binPath, hubURL, authToken, clientGroup, deviceClass, meshServerURL, meshIDHex string) (string, string) {
 	hubURL = sanitizeEnvValue(hubURL)
 	authToken = sanitizeEnvValue(authToken)
+	clientGroup = sanitizeEnvValue(clientGroup)
 	deviceClass = sanitizeEnvValue(deviceClass)
+	meshServerURL = sanitizeEnvValue(meshServerURL)
+	meshIDHex = sanitizeEnvValue(meshIDHex)
+	if meshIDHex != "" && meshServerURL == "" {
+		meshServerURL = defaultMeshServerURL
+	}
 
 	switch runtime.GOOS {
 	case "darwin":
+		extraEnv := ""
+		if clientGroup != "" {
+			extraEnv += fmt.Sprintf("    <key>CLIENT_GROUP</key>\n    <string>%s</string>\n", xmlEscape(clientGroup))
+		}
+		if meshIDHex != "" {
+			extraEnv += fmt.Sprintf(
+				"    <key>MESH_SERVER_URL</key>\n    <string>%s</string>\n    <key>MESH_ID_HEX</key>\n    <string>%s</string>\n",
+				xmlEscape(meshServerURL),
+				xmlEscape(meshIDHex),
+			)
+		}
 		plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -54,7 +88,7 @@ func renderServiceDefinition(binPath, hubURL, authToken, deviceClass string) (st
     <string>%s</string>
     <key>DEVICE_CLASS</key>
     <string>%s</string>
-  </dict>
+%s  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
@@ -65,24 +99,31 @@ func renderServiceDefinition(binPath, hubURL, authToken, deviceClass string) (st
   <string>/var/log/meerkat42-agent.err.log</string>
 </dict>
 </plist>
-`, xmlEscape(binPath), xmlEscape(hubURL), xmlEscape(authToken), xmlEscape(deviceClass))
+`, xmlEscape(binPath), xmlEscape(hubURL), xmlEscape(authToken), xmlEscape(deviceClass), extraEnv)
 		return "/Library/LaunchDaemons/com.meerkat42.agent.plist", plist
 	case "windows":
-		script := fmt.Sprintf(
-			`$env:HUB_URL='%s'; $env:AUTH_TOKEN='%s'; $env:DEVICE_CLASS='%s'
-# Register as a scheduled startup task (runs under SYSTEM):
-$action = New-ScheduledTaskAction -Execute '%s'
-$trigger = New-ScheduledTaskTrigger -AtStartup
-$principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -RunLevel Highest
-Register-ScheduledTask -TaskName "Meerkat42Agent" -Action $action -Trigger $trigger -Principal $principal -Force
-Start-ScheduledTask -TaskName "Meerkat42Agent"
-`,
-			strings.ReplaceAll(hubURL, "'", "''"),
-			strings.ReplaceAll(authToken, "'", "''"),
-			strings.ReplaceAll(deviceClass, "'", "''"),
-			strings.ReplaceAll(binPath, "'", "''"),
+		var psLines []string
+		psLines = append(psLines,
+			"$RegPath = 'HKLM:\\SOFTWARE\\OpenMeerkat\\Agent'",
+			"New-Item -Path $RegPath -Force | Out-Null",
+			fmt.Sprintf("Set-ItemProperty -Path $RegPath -Name 'HubURL' -Value '%s'", strings.ReplaceAll(hubURL, "'", "''")),
+			fmt.Sprintf("Set-ItemProperty -Path $RegPath -Name 'AuthToken' -Value '%s'", strings.ReplaceAll(authToken, "'", "''")),
+			fmt.Sprintf("Set-ItemProperty -Path $RegPath -Name 'DeviceClass' -Value '%s'", strings.ReplaceAll(deviceClass, "'", "''")),
 		)
-		return "Meerkat42Agent (Windows Task/Service)", script
+		if clientGroup != "" {
+			psLines = append(psLines, fmt.Sprintf("Set-ItemProperty -Path $RegPath -Name 'ClientGroup' -Value '%s'", strings.ReplaceAll(clientGroup, "'", "''")))
+		}
+		if meshIDHex != "" {
+			psLines = append(psLines,
+				fmt.Sprintf("Set-ItemProperty -Path $RegPath -Name 'MeshServerURL' -Value '%s'", strings.ReplaceAll(meshServerURL, "'", "''")),
+				fmt.Sprintf("Set-ItemProperty -Path $RegPath -Name 'MeshIDHex' -Value '%s'", strings.ReplaceAll(meshIDHex, "'", "''")),
+			)
+		}
+		psLines = append(psLines,
+			fmt.Sprintf("New-Service -Name 'OpenMeerkatAgent' -BinaryPathName '\"%s\"' -DisplayName 'OpenMeerkat Edge Monitoring Agent' -StartupType Automatic", strings.ReplaceAll(binPath, "'", "''")),
+			"Start-Service -Name 'OpenMeerkatAgent'",
+		)
+		return "OpenMeerkatAgent (Windows Service)", strings.Join(psLines, "\n") + "\n"
 	default:
 		// Secrets live in a separate 0600 EnvironmentFile, never in the 0644 unit file.
 		unit := fmt.Sprintf(`[Unit]
@@ -117,25 +158,33 @@ func runServiceCommand(args []string) error {
 	}
 	hubURL := getEnv("HUB_URL", "wss://hub.example.com/api/v1/agent/stream")
 	authToken := getEnv("AUTH_TOKEN", "<your-enrollment-token>")
+	clientGroup := getEnv("CLIENT_GROUP", "default")
 	deviceClass := getEnv("DEVICE_CLASS", "server")
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		deviceClass = getEnv("DEVICE_CLASS", "workstation")
 	}
+	meshIDHex := strings.TrimSpace(os.Getenv("MESH_ID_HEX"))
+	meshServerURL := strings.TrimSpace(os.Getenv("MESH_SERVER_URL"))
+	if meshIDHex != "" && meshServerURL == "" {
+		meshServerURL = defaultMeshServerURL
+	}
 
-	destPath, body := renderServiceDefinition(exePath, hubURL, authToken, deviceClass)
+	destPath, body := renderServiceDefinition(exePath, hubURL, authToken, clientGroup, deviceClass, meshServerURL, meshIDHex)
 
 	switch sub {
 	case "render":
 		fmt.Printf("# Target: %s\n%s", destPath, body)
 		if runtime.GOOS == "linux" {
-			fmt.Printf("\n# EnvironmentFile (/etc/meerkat42-agent.env, mode 0600):\n%s", renderEnvFile(hubURL, authToken, deviceClass))
+			fmt.Printf("\n# EnvironmentFile (/etc/meerkat42-agent.env, mode 0600):\n%s",
+				renderEnvFile(hubURL, authToken, clientGroup, deviceClass, meshServerURL, meshIDHex))
 		}
 		return nil
 	case "install":
 		switch runtime.GOOS {
 		case "linux":
 			const envPath = "/etc/meerkat42-agent.env"
-			if err := os.WriteFile(envPath, []byte(renderEnvFile(hubURL, authToken, deviceClass)), 0o600); err != nil {
+			envContent := renderEnvFile(hubURL, authToken, clientGroup, deviceClass, meshServerURL, meshIDHex)
+			if err := os.WriteFile(envPath, []byte(envContent), 0o600); err != nil {
 				return fmt.Errorf("write %s (run as root): %w", envPath, err)
 			}
 			if err := os.WriteFile(destPath, []byte(body), 0o644); err != nil {
@@ -146,6 +195,18 @@ func runServiceCommand(args []string) error {
 				return fmt.Errorf("systemctl enable failed: %w", err)
 			}
 			fmt.Printf("Installed %s (secrets in %s, mode 0600)\n", destPath, envPath)
+			if meshIDHex != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+				defer cancel()
+				nodeID, installed, mErr := meshagent.EnsureInstalled(ctx, meshServerURL, meshIDHex)
+				if mErr != nil {
+					fmt.Fprintf(os.Stderr, "[MeshAgent] Warning: bundled MeshAgent install failed (agent will retry on startup): %v\n", mErr)
+				} else if installed {
+					fmt.Printf("Installed bundled MeshCentral Remote Agent (node=%s)\n", nodeID)
+				} else {
+					fmt.Printf("MeshCentral Remote Agent already present (node=%s)\n", nodeID)
+				}
+			}
 			return nil
 		case "darwin":
 			if err := os.WriteFile(destPath, []byte(body), 0o600); err != nil {
@@ -156,12 +217,37 @@ func runServiceCommand(args []string) error {
 				return fmt.Errorf("launchctl load failed: %w", err)
 			}
 			fmt.Printf("Installed and loaded %s\n", destPath)
+			if meshIDHex != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+				defer cancel()
+				nodeID, installed, mErr := meshagent.EnsureInstalled(ctx, meshServerURL, meshIDHex)
+				if mErr != nil {
+					fmt.Fprintf(os.Stderr, "[MeshAgent] Warning: bundled MeshAgent install failed: %v\n", mErr)
+				} else if installed {
+					fmt.Printf("Installed bundled MeshCentral Remote Agent (node=%s)\n", nodeID)
+				}
+			}
 			return nil
 		default:
 			fmt.Printf("Run the following PowerShell snippet as Administrator:\n\n%s\n", body)
 			return nil
 		}
 	case "uninstall":
+		withMesh := false
+		for _, a := range args[1:] {
+			if a == "--with-meshagent" {
+				withMesh = true
+			}
+		}
+		if withMesh {
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			defer cancel()
+			if _, err := meshagent.Uninstall(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "[MeshAgent] Warning: uninstall failed: %v\n", err)
+			} else {
+				fmt.Println("Uninstalled MeshCentral Remote Agent")
+			}
+		}
 		switch runtime.GOOS {
 		case "linux":
 			_ = exec.Command("systemctl", "disable", "--now", "meerkat42-agent.service").Run()
@@ -175,7 +261,7 @@ func runServiceCommand(args []string) error {
 			fmt.Printf("Removed %s\n", destPath)
 			return nil
 		default:
-			fmt.Println(`Run as Administrator: Unregister-ScheduledTask -TaskName "Meerkat42Agent" -Confirm:$false`)
+			fmt.Println(`Run as Administrator: Stop-Service OpenMeerkatAgent; sc.exe delete OpenMeerkatAgent`)
 			return nil
 		}
 	default:

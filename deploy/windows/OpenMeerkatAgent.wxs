@@ -21,6 +21,8 @@
     <Property Id="CLIENT_GROUP" Secure="yes" />
     <Property Id="NODE_ID" Secure="yes" />
     <Property Id="PUSH_INTERVAL_SEC" Secure="yes" />
+    <Property Id="MESH_SERVER_URL" Secure="yes" />
+    <Property Id="MESH_ID_HEX" Secure="yes" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="OpenMeerkat Agent" />
@@ -34,6 +36,8 @@
       <ComponentRef Id="AgentClientGroup" />
       <ComponentRef Id="AgentNodeId" />
       <ComponentRef Id="AgentPushInterval" />
+      <ComponentRef Id="AgentMeshServerUrl" />
+      <ComponentRef Id="AgentMeshIdHex" />
     </Feature>
 
     <Component Id="AgentServiceComponent" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3100">
@@ -79,6 +83,15 @@
 
     <Component Id="AgentPushInterval" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3106" Condition="PUSH_INTERVAL_SEC">
       <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="PushIntervalSec" Type="integer" Value="[PUSH_INTERVAL_SEC]" KeyPath="yes" />
+    </Component>
+
+    <!-- Optional tenant-isolated MeshCentral Remote Access auto-bootstrap -->
+    <Component Id="AgentMeshServerUrl" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3107" Condition="MESH_SERVER_URL">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="MeshServerURL" Type="string" Value="[MESH_SERVER_URL]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="AgentMeshIdHex" Directory="INSTALLFOLDER" Guid="9A1E3D77-4F2C-4B8E-8C19-2D6F0E5A3108" Condition="MESH_ID_HEX">
+      <RegistryValue Root="HKLM" Key="SOFTWARE\OpenMeerkat\Agent" Name="MeshIDHex" Type="string" Value="[MESH_ID_HEX]" KeyPath="yes" />
     </Component>
   </Package>
 </Wix>

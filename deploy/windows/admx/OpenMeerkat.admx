@@ -89,5 +89,31 @@
         <decimal id="PushIntervalInput" valueName="PushIntervalSec" minValue="5" maxValue="3600" />
       </elements>
     </policy>
+
+    <policy name="MeshServerURLPolicy"
+            class="Machine"
+            displayName="$(string.MeshServerURLPolicy)"
+            explainText="$(string.MeshServerURLPolicy_Help)"
+            presentation="$(presentation.MeshServerURLPolicy)"
+            key="SOFTWARE\Policies\Meerkat42">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements>
+        <text id="MeshServerURLInput" valueName="MeshServerURL" required="true" />
+      </elements>
+    </policy>
+
+    <policy name="MeshIDHexPolicy"
+            class="Machine"
+            displayName="$(string.MeshIDHexPolicy)"
+            explainText="$(string.MeshIDHexPolicy_Help)"
+            presentation="$(presentation.MeshIDHexPolicy)"
+            key="SOFTWARE\Policies\Meerkat42">
+      <parentCategory ref="OpenMeerkatCategory" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0" />
+      <elements>
+        <text id="MeshIDHexInput" valueName="MeshIDHex" required="true" />
+      </elements>
+    </policy>
   </policies>
 </policyDefinitions>

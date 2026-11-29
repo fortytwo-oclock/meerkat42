@@ -128,6 +128,20 @@ func LinuxAgentID(goarch string) (int, error) {
 	}
 }
 
+// WindowsAgentID maps Go's GOARCH to MeshCentral's official Windows binary agent ID.
+func WindowsAgentID(goarch string) (int, error) {
+	switch goarch {
+	case "amd64":
+		return 4, nil // Windows x64
+	case "arm64":
+		return 43, nil // Windows ARM64
+	case "386":
+		return 3, nil // Windows x86
+	default:
+		return 0, fmt.Errorf("unsupported Windows architecture for MeshAgent: %s", goarch)
+	}
+}
+
 func downloadToFile(ctx context.Context, rawURL, dstPath string, mode os.FileMode) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -189,9 +203,9 @@ func Install(ctx context.Context, serverURL, meshIDHex string) (map[string]inter
 			return nil, fmt.Errorf("meshagent -fullinstall failed: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
 	case "windows":
-		agentID := 4 // Windows x64
-		if runtime.GOARCH == "386" {
-			agentID = 3
+		agentID, err := WindowsAgentID(runtime.GOARCH)
+		if err != nil {
+			return nil, err
 		}
 		exePath := filepath.Join(tmpDir, "meshagent.exe")
 		dlURL := fmt.Sprintf("%s/meshagents?id=%d&meshid=%s&installflags=0", base, agentID, hexID)
@@ -227,6 +241,20 @@ func Install(ctx context.Context, serverURL, meshIDHex string) (map[string]inter
 		"os":           runtime.GOOS,
 		"arch":         runtime.GOARCH,
 	}, nil
+}
+
+// EnsureInstalled checks whether MeshAgent is already installed on this host
+// and installs it into the tenant-isolated MeshCentral group if missing.
+func EnsureInstalled(ctx context.Context, serverURL, meshIDHex string) (string, bool, error) {
+	if existing := DetectNodeID(ctx); existing != "" {
+		return existing, false, nil
+	}
+	res, err := Install(ctx, serverURL, meshIDHex)
+	if err != nil {
+		return "", false, err
+	}
+	nodeID, _ := res["mesh_node_id"].(string)
+	return nodeID, true, nil
 }
 
 // Uninstall cleanly removes the local MeshAgent service.

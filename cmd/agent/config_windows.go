@@ -74,6 +74,8 @@ func applyPlatformConfigDefaults() {
 	setIfUnset("CLIENT_GROUP", readStr("ClientGroup"))
 	setIfUnset("NODE_ID", readStr("NodeID"))
 	setIfUnset("PUSH_INTERVAL_SEC", readInt("PushIntervalSec"))
+	setIfUnset("MESH_SERVER_URL", readStr("MeshServerURL"))
+	setIfUnset("MESH_ID_HEX", readStr("MeshIDHex"))
 
 	if hubURL != "" {
 		log.Printf("[Policy] Loaded Windows Registry configuration (HubURL=%s)", hubURL)

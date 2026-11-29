@@ -21,6 +21,10 @@
       <string id="LockServerPolicy_Help">When enabled, prevents standard Windows users from editing the Hub URL, changing the enrollment token, or detaching the device in the OpenMeerkat Desktop App.</string>
       <string id="PushIntervalPolicy">Agent Telemetry Push Interval (seconds)</string>
       <string id="PushIntervalPolicy_Help">Controls how often the OpenMeerkat Edge Agent service sends telemetry updates to the Hub (default: 10 seconds; range: 5-3600).</string>
+      <string id="MeshServerURLPolicy">MeshCentral Remote Access Server URL</string>
+      <string id="MeshServerURLPolicy_Help">Sets the OpenMeerkat Remote Access (MeshCentral) server URL (default: https://remote.openmeerkat.com) used when auto-installing MeshAgent.</string>
+      <string id="MeshIDHexPolicy">Tenant-Isolated MeshCentral Device Group ID (64-hex)</string>
+      <string id="MeshIDHexPolicy_Help">When configured, the OpenMeerkat Edge Agent service automatically downloads and installs the official MeshAgent service paired strictly to your tenant's isolated MeshCentral device group.</string>
     </stringTable>
     <presentationTable>
       <presentation id="HubURLPolicy">
@@ -45,6 +49,16 @@
       </presentation>
       <presentation id="PushIntervalPolicy">
         <decimalTextBox refId="PushIntervalInput" defaultValue="10">Seconds:</decimalTextBox>
+      </presentation>
+      <presentation id="MeshServerURLPolicy">
+        <textBox refId="MeshServerURLInput">
+          <label>MeshCentral Server URL (https://remote.openmeerkat.com):</label>
+        </textBox>
+      </presentation>
+      <presentation id="MeshIDHexPolicy">
+        <textBox refId="MeshIDHexInput">
+          <label>64-character Tenant Mesh Group Hex ID:</label>
+        </textBox>
       </presentation>
     </presentationTable>
   </resources>

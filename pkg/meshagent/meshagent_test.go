@@ -50,3 +50,21 @@ func TestLinuxAgentID(t *testing.T) {
 		t.Fatal("expected unsupported arch error")
 	}
 }
+
+func TestWindowsAgentID(t *testing.T) {
+	id, err := WindowsAgentID("amd64")
+	if err != nil || id != 4 {
+		t.Fatalf("expected amd64 -> 4, got %d (%v)", id, err)
+	}
+	id, err = WindowsAgentID("arm64")
+	if err != nil || id != 43 {
+		t.Fatalf("expected arm64 -> 43, got %d (%v)", id, err)
+	}
+	id, err = WindowsAgentID("386")
+	if err != nil || id != 3 {
+		t.Fatalf("expected 386 -> 3, got %d (%v)", id, err)
+	}
+	if _, err := WindowsAgentID("riscv64"); err == nil {
+		t.Fatal("expected unsupported windows arch error")
+	}
+}

@@ -164,6 +164,11 @@ func main() {
 				log.Fatalf("[Service] %v", err)
 			}
 			return
+		case "meshagent":
+			if err := runMeshAgentCommand(os.Args[2:]); err != nil {
+				log.Fatalf("[MeshAgent] %v", err)
+			}
+			return
 		}
 	}
 
@@ -198,6 +203,9 @@ func main() {
 	log.Printf("[Init] Client Group: %s", clientGroup)
 	log.Printf("[Init] Push Cadence: Every %d seconds", intervalSec)
 
+	meshIDHex := strings.TrimSpace(os.Getenv("MESH_ID_HEX"))
+	meshServerURL := strings.TrimSpace(getEnv("MESH_SERVER_URL", defaultMeshServerURL))
+
 	proxmoxClient, err := proxmox.NewFromEnv()
 	if err != nil {
 		log.Printf("[Proxmox] Remote actions disabled: %v", err)
@@ -225,6 +233,20 @@ func main() {
 	client := tunnel.NewClient(cfg, collector)
 
 	runWithLifecycle(func(ctx context.Context) {
+		if meshIDHex != "" {
+			go func() {
+				installCtx, cancel := context.WithTimeout(ctx, 150*time.Second)
+				defer cancel()
+				meshNode, installed, mErr := meshagent.EnsureInstalled(installCtx, meshServerURL, meshIDHex)
+				if mErr != nil {
+					log.Printf("[MeshAgent] Auto-bootstrap failed (will remain optional): %v", mErr)
+				} else if installed {
+					log.Printf("[MeshAgent] Auto-installed tenant-isolated remote agent (node=%s)", meshNode)
+				} else {
+					log.Printf("[MeshAgent] Detected existing remote agent (node=%s)", meshNode)
+				}
+			}()
+		}
 		go func() {
 			<-ctx.Done()
 			client.Stop()
@@ -232,4 +254,64 @@ func main() {
 		client.Start(ctx)
 	})
 	log.Println("[Agent] Process exited cleanly.")
+}
+
+func runMeshAgentCommand(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: meerkat-agent meshagent <status|install|uninstall>")
+	}
+	switch strings.ToLower(args[0]) {
+	case "status":
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		bin := meshagent.BinaryPath()
+		nodeID := meshagent.DetectNodeID(ctx)
+		if bin == "" {
+			fmt.Println("MeshAgent: not installed")
+			return nil
+		}
+		fmt.Printf("MeshAgent: installed (%s)\nNode ID: %s\n", bin, nodeID)
+		return nil
+	case "install":
+		applyPlatformConfigDefaults()
+		serverURL := strings.TrimSpace(getEnv("MESH_SERVER_URL", defaultMeshServerURL))
+		meshIDHex := strings.TrimSpace(os.Getenv("MESH_ID_HEX"))
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "--server":
+				if i+1 < len(args) {
+					serverURL = args[i+1]
+					i++
+				}
+			case "--mesh-id":
+				if i+1 < len(args) {
+					meshIDHex = args[i+1]
+					i++
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+		defer cancel()
+		nodeID, installed, err := meshagent.EnsureInstalled(ctx, serverURL, meshIDHex)
+		if err != nil {
+			return err
+		}
+		if installed {
+			fmt.Printf("Installed MeshCentral Remote Agent (node=%s)\n", nodeID)
+		} else {
+			fmt.Printf("MeshCentral Remote Agent already installed (node=%s)\n", nodeID)
+		}
+		return nil
+	case "uninstall":
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		_, err := meshagent.Uninstall(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Println("Uninstalled MeshCentral Remote Agent")
+		return nil
+	default:
+		return fmt.Errorf("unknown meshagent subcommand %q (expected status, install, uninstall)", args[0])
+	}
 }

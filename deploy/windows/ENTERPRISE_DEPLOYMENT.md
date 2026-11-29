@@ -13,14 +13,18 @@ OpenMeerkat ships two native **per-machine `.msi` installers** plus an official 
 
 ## 2. Silent Unattended Install (`msiexec` — Intune, SCCM, RMM, PowerShell)
 
-### 24/7 Background Monitoring Agent Service
+### 24/7 Background Monitoring Agent Service (with Optional Bundled MeshAgent)
 ```powershell
 msiexec /i OpenMeerkat-Agent-x64.msi /qn ^
   HUB_URL="https://app.openmeerkat.com" ^
   ENROLL_TOKEN="YOUR_WORKSPACE_ENROLL_TOKEN" ^
   CLIENT_GROUP="HQ-Workstations" ^
-  PUSH_INTERVAL_SEC=10
+  PUSH_INTERVAL_SEC=10 ^
+  MESH_SERVER_URL="https://remote.openmeerkat.com" ^
+  MESH_ID_HEX="YOUR_64_HEX_TENANT_MESH_GROUP_ID"
 ```
+
+> When `MESH_ID_HEX` is provided, the `OpenMeerkatAgent` LocalSystem service automatically installs and enrolls the official **MeshAgent** Windows service into your tenant's isolated MeshCentral device group on first start. Omit `MESH_ID_HEX` if you want monitoring only.
 
 ### Desktop GUI App (Locked to Your Hub)
 ```powershell
@@ -46,6 +50,8 @@ msiexec /i OpenMeerkat-App-x64.msi /qn ^
 | `LOCK_SERVER` | `LockServer` (`REG_DWORD`) | Set `1` to prevent end users from changing or detaching the Hub URL |
 | `NODE_ID` | `NodeID` (`REG_SZ`) | Optional custom node ID for the Agent (defaults to Windows Computer Name) |
 | `PUSH_INTERVAL_SEC` | `PushIntervalSec` (`REG_DWORD`) | Agent telemetry interval in seconds (default `10`) |
+| `MESH_SERVER_URL` | `MeshServerURL` (`REG_SZ`) | Optional MeshCentral server URL (defaults to `https://remote.openmeerkat.com` when `MESH_ID_HEX` is set) |
+| `MESH_ID_HEX` | `MeshIDHex` (`REG_SZ`) | Optional 64-hex tenant-isolated MeshCentral device group ID; auto-installs MeshAgent on service startup |
 
 ---
 
@@ -53,9 +59,9 @@ msiexec /i OpenMeerkat-App-x64.msi /qn ^
 
 ### Active Directory GPO
 1. Copy `admx/OpenMeerkat.admx` to `\\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions\` and `admx/en-US/OpenMeerkat.adml` to `...\PolicyDefinitions\en-US\`.
-2. Open **Group Policy Management Editor** → **Computer Configuration → Policies → Administrative Templates → OpenMeerkat (42 O'Clock Studios)** and configure **Hub Server URL**, **Device Enrollment Token**, **Client Group**, and **Lock Hub Server Configuration**.
+2. Open **Group Policy Management Editor** → **Computer Configuration → Policies → Administrative Templates → OpenMeerkat (42 O'Clock Studios)** and configure **Hub Server URL**, **Device Enrollment Token**, **Client Group**, **Lock Hub Server Configuration**, and (optionally) **Tenant-Isolated MeshCentral Device Group ID**.
 3. Deploy `OpenMeerkat-Agent-x64.msi` (and optionally `OpenMeerkat-App-x64.msi`) under **Computer Configuration → Policies → Software Settings → Software installation** (Assigned).
 
 ### Microsoft Intune
-- **Line-of-Business App (MSI):** Upload `OpenMeerkat-Agent-x64.msi` (or `OpenMeerkat-App-x64.msi`) and paste the command-line arguments (`HUB_URL="..." ENROLL_TOKEN="..." CLIENT_GROUP="..." LOCK_SERVER=1`) directly into **Command-line arguments**.
-- **Centralized Policy Updates:** Import `OpenMeerkat.admx` + `OpenMeerkat.adml` under **Devices → Configuration → Import ADMX** to rotate tokens or move devices between Rooms across your entire fleet without reinstalling.
+- **Line-of-Business App (MSI):** Upload `OpenMeerkat-Agent-x64.msi` (or `OpenMeerkat-App-x64.msi`) and paste the command-line arguments (`HUB_URL="..." ENROLL_TOKEN="..." CLIENT_GROUP="..." MESH_SERVER_URL="https://remote.openmeerkat.com" MESH_ID_HEX="..."`) directly into **Command-line arguments**.
+- **Centralized Policy Updates:** Import `OpenMeerkat.admx` + `OpenMeerkat.adml` under **Devices → Configuration → Import ADMX** to rotate tokens, move devices between Rooms, or enable bundled MeshAgent across your entire fleet without reinstalling.

@@ -5,7 +5,7 @@ import { Check, Copy, Download, Laptop, Monitor, RefreshCw, Server, Smartphone }
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, wsUrl, type Group } from "@/lib/api";
+import { api, wsUrl, type Group, type RemoteAccessStatus } from "@/lib/api";
 
 type TabKey = "linux" | "macos" | "windows" | "mobile";
 
@@ -25,8 +25,9 @@ const DOWNLOADS_BY_TAB: Record<TabKey, { label: string; href: string; primary?: 
     { label: "All Releases & Mac App", href: RELEASES_PAGE },
   ],
   windows: [
-    { label: "Windows x64 (.exe)", href: `${RELEASE_BASE}/meerkat-agent-windows-amd64.exe`, primary: true },
-    { label: "Windows ARM64 (.exe)", href: `${RELEASE_BASE}/meerkat-agent-windows-arm64.exe` },
+    { label: "Windows x64 MSI (Intune/GPO)", href: `${RELEASE_BASE}/OpenMeerkat-Agent-x64.msi`, primary: true },
+    { label: "Windows ARM64 MSI", href: `${RELEASE_BASE}/OpenMeerkat-Agent-arm64.msi` },
+    { label: "Windows x64 (.exe)", href: `${RELEASE_BASE}/meerkat-agent-windows-amd64.exe` },
     { label: "All Releases", href: RELEASES_PAGE },
   ],
   mobile: [
@@ -46,6 +47,7 @@ export function AddDeviceModal({
 }) {
   const [tab, setTab] = useState<TabKey>("linux");
   const [linuxClass, setLinuxClass] = useState<"server" | "workstation">("server");
+  const [winMode, setWinMode] = useState<"msi" | "powershell">("msi");
   const [groupSlug, setGroupSlug] = useState(groups[0]?.slug ?? "default");
   const [expiresDays, setExpiresDays] = useState<number>(7);
   const [token, setToken] = useState("");
@@ -54,12 +56,26 @@ export function AddDeviceModal({
   const [autoMintedFor, setAutoMintedFor] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Optional bundled MeshCentral Remote Agent (tenant-isolated)
+  const [remoteStatus, setRemoteStatus] = useState<RemoteAccessStatus | null>(null);
+  const [bundleMesh, setBundleMesh] = useState(false);
+  const [provisioningMesh, setProvisioningMesh] = useState(false);
+
   const streamUrl =
     typeof window !== "undefined"
       ? wsUrl("/api/v1/agent/stream")
       : "wss://app.openmeerkat.com/api/v1/agent/stream";
+  const httpHubUrl = streamUrl
+    .replace(/^wss:\/\//, "https://")
+    .replace(/^ws:\/\//, "http://")
+    .replace(/\/api\/v1\/agent\/stream$/, "");
   const effectiveToken = token.trim() || "<YOUR_ENROLLMENT_TOKEN>";
   const effectiveGroup = groupSlug || "default";
+
+  const meshHex = remoteStatus?.install_commands?.mesh_id_hex || "";
+  const meshServerUrl = remoteStatus?.install_commands?.server_url || remoteStatus?.server_url || "https://remote.openmeerkat.com";
+  const canBundleMesh = Boolean(remoteStatus?.configured && remoteStatus?.entitled);
+  const includeMeshInCmd = Boolean(canBundleMesh && bundleMesh && meshHex);
 
   const mintToken = useCallback(
     async (targetGroup: string, days: number, platformTab: TabKey) => {
@@ -87,6 +103,22 @@ export function AddDeviceModal({
     [],
   );
 
+  // Check remote access status when opened so MeshAgent can be bundled automatically when provisioned.
+  useEffect(() => {
+    if (!open) return;
+    api
+      .remoteAccessStatus()
+      .then((st) => {
+        setRemoteStatus(st);
+        if (st.configured && st.entitled && st.install_commands?.mesh_id_hex) {
+          setBundleMesh(true);
+        }
+      })
+      .catch(() => {
+        setRemoteStatus(null);
+      });
+  }, [open]);
+
   // Automatically mint a fresh randomized group-scoped enrollment token when opened.
   useEffect(() => {
     if (!open) {
@@ -101,40 +133,91 @@ export function AddDeviceModal({
     }
   }, [open, effectiveGroup, expiresDays, autoMintedFor, minting, mintToken, tab]);
 
+  async function handleToggleBundleMesh(checked: boolean) {
+    setBundleMesh(checked);
+    if (checked && canBundleMesh && !meshHex && !provisioningMesh) {
+      setProvisioningMesh(true);
+      try {
+        await api.remoteAccessProvision();
+        const refreshed = await api.remoteAccessStatus();
+        setRemoteStatus(refreshed);
+      } catch {
+        setBundleMesh(false);
+      } finally {
+        setProvisioningMesh(false);
+      }
+    }
+  }
+
   function commandForTab(): string {
     if (tab === "linux") {
-      return [
+      const lines = [
         `# 1. Install the Linux client (auto-detects amd64 / arm64 / armv7):`,
         `curl -fsSL https://meerkatnode.com/agent.sh | sudo bash`,
         ``,
-        `# 2. Enroll & install as a systemd service:`,
+        `# 2. Enroll & install as a systemd service${includeMeshInCmd ? " (+ bundled MeshAgent)" : ""}:`,
         `export HUB_URL="${streamUrl}"`,
         `export AUTH_TOKEN="${effectiveToken}"`,
         `export CLIENT_GROUP="${effectiveGroup}"`,
         `export DEVICE_CLASS="${linuxClass}"`,
-        `sudo -E /usr/local/bin/meerkat-agent service install`,
-      ].join("\n");
+      ];
+      if (includeMeshInCmd) {
+        lines.push(`export MESH_SERVER_URL="${meshServerUrl}"`);
+        lines.push(`export MESH_ID_HEX="${meshHex}"`);
+      }
+      lines.push(`sudo -E /usr/local/bin/meerkat-agent service install`);
+      return lines.join("\n");
     }
     if (tab === "macos") {
-      return [
+      const lines = [
         `# After downloading the macOS binary above:`,
         `chmod +x ./meerkat-agent-darwin-arm64`,
         `export HUB_URL="${streamUrl}"`,
         `export AUTH_TOKEN="${effectiveToken}"`,
         `export CLIENT_GROUP="${effectiveGroup}"`,
         `export DEVICE_CLASS="workstation"`,
-        `sudo -E ./meerkat-agent-darwin-arm64 service install`,
-      ].join("\n");
+      ];
+      if (includeMeshInCmd) {
+        lines.push(`export MESH_SERVER_URL="${meshServerUrl}"`);
+        lines.push(`export MESH_ID_HEX="${meshHex}"`);
+      }
+      lines.push(`sudo -E ./meerkat-agent-darwin-arm64 service install`);
+      return lines.join("\n");
     }
     if (tab === "windows") {
-      return [
-        `# Windows 10/11 or Windows Server (PowerShell as Administrator):`,
-        `$env:HUB_URL="${streamUrl}"`,
-        `$env:AUTH_TOKEN="${effectiveToken}"`,
-        `$env:CLIENT_GROUP="${effectiveGroup}"`,
-        `$env:DEVICE_CLASS="workstation"`,
-        `.\\meerkat-agent-windows-amd64.exe service render`,
-      ].join("\n");
+      if (winMode === "msi") {
+        const lines = [
+          `# Silent Enterprise MSI Install (Intune, AD GPO, SCCM, or Admin PowerShell)${includeMeshInCmd ? " + Bundled MeshAgent" : ""}:`,
+          `msiexec /i OpenMeerkat-Agent-x64.msi /qn \``,
+          `  HUB_URL="${httpHubUrl}" \``,
+          `  ENROLL_TOKEN="${effectiveToken}" \``,
+          `  CLIENT_GROUP="${effectiveGroup}"${includeMeshInCmd ? " `" : ""}`,
+        ];
+        if (includeMeshInCmd) {
+          lines.push(`  MESH_SERVER_URL="${meshServerUrl}" \``);
+          lines.push(`  MESH_ID_HEX="${meshHex}"`);
+        }
+        return lines.join("\n");
+      }
+      const lines = [
+        `# Windows 10/11 or Windows Server (PowerShell as Administrator)${includeMeshInCmd ? " + Bundled MeshAgent" : ""}:`,
+        `$RegPath = 'HKLM:\\SOFTWARE\\OpenMeerkat\\Agent'`,
+        `New-Item -Path $RegPath -Force | Out-Null`,
+        `Set-ItemProperty -Path $RegPath -Name 'HubURL' -Value '${streamUrl}'`,
+        `Set-ItemProperty -Path $RegPath -Name 'AuthToken' -Value '${effectiveToken}'`,
+        `Set-ItemProperty -Path $RegPath -Name 'ClientGroup' -Value '${effectiveGroup}'`,
+      ];
+      if (includeMeshInCmd) {
+        lines.push(`Set-ItemProperty -Path $RegPath -Name 'MeshServerURL' -Value '${meshServerUrl}'`);
+        lines.push(`Set-ItemProperty -Path $RegPath -Name 'MeshIDHex' -Value '${meshHex}'`);
+      }
+      lines.push(
+        `New-Item -ItemType Directory -Force -Path 'C:\\Program Files\\OpenMeerkat' | Out-Null`,
+        `Copy-Item .\\meerkat-agent-windows-amd64.exe 'C:\\Program Files\\OpenMeerkat\\meerkat-agent.exe' -Force`,
+        `New-Service -Name 'OpenMeerkatAgent' -BinaryPathName '"C:\\Program Files\\OpenMeerkat\\meerkat-agent.exe"' -DisplayName 'OpenMeerkat Edge Agent' -StartupType Automatic`,
+        `Start-Service -Name 'OpenMeerkatAgent'`,
+      );
+      return lines.join("\n");
     }
     const pairUri = `meerkat42://enroll?hub=${encodeURIComponent(streamUrl)}&token=${encodeURIComponent(effectiveToken)}&group=${encodeURIComponent(effectiveGroup)}`;
     return [
@@ -156,7 +239,7 @@ export function AddDeviceModal({
   const tabs: { key: TabKey; label: string; icon: typeof Server }[] = [
     { key: "linux", label: "Linux (Server / Desktop)", icon: Server },
     { key: "macos", label: "macOS", icon: Laptop },
-    { key: "windows", label: "Windows PC", icon: Monitor },
+    { key: "windows", label: "Windows (MSI / PC)", icon: Monitor },
     { key: "mobile", label: "Mobile / Store App", icon: Smartphone },
   ];
 
@@ -215,6 +298,28 @@ export function AddDeviceModal({
                   }`}
                 >
                   Desktop
+                </button>
+              </div>
+            )}
+            {tab === "windows" && (
+              <div className="inline-flex rounded-md border bg-background p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setWinMode("msi")}
+                  className={`rounded px-2 py-0.5 font-medium ${
+                    winMode === "msi" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  }`}
+                >
+                  Enterprise MSI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWinMode("powershell")}
+                  className={`rounded px-2 py-0.5 font-medium ${
+                    winMode === "powershell" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                  }`}
+                >
+                  PowerShell (.exe)
                 </button>
               </div>
             )}
@@ -296,10 +401,29 @@ export function AddDeviceModal({
           </div>
         </div>
 
+        {canBundleMesh && tab !== "mobile" && (
+          <label className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-xs">
+            <span className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={bundleMesh}
+                disabled={provisioningMesh}
+                onChange={(e) => void handleToggleBundleMesh(e.target.checked)}
+              />
+              <span>
+                <strong>Bundle MeshCentral Remote Agent</strong> (auto-installs tenant-isolated Remote Desktop,
+                Terminal &amp; File Transfer)
+              </span>
+            </span>
+            {provisioningMesh && <span className="text-[11px] text-muted-foreground">Provisioning…</span>}
+          </label>
+        )}
+
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium">
               Setup command {token ? "· token pre-filled" : ""}
+              {includeMeshInCmd ? " · MeshAgent bundled" : ""}
             </span>
             <Button size="sm" variant="outline" onClick={copyCommand}>
               {copied ? <Check className="mr-1 h-3.5 w-3.5" /> : <Copy className="mr-1 h-3.5 w-3.5" />}
