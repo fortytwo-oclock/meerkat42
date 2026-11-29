@@ -417,9 +417,10 @@ jobs:
           for arch in amd64 arm64; do
             export NFPM_ARCH="$arch"
             export NFPM_BIN="dist/linux/agents/control-plane-agent-linux-${arch}"
-            "$NFPM" package --config deploy/linux/nfpm-agent.yaml --packager deb --target "dist/linux/packages/meerkat-agent_2.1.0_${arch}.deb"
-            "$NFPM" package --config deploy/linux/nfpm-agent.yaml --packager rpm --target "dist/linux/packages/meerkat-agent-2.1.0.${arch}.rpm"
-            "$NFPM" package --config deploy/linux/nfpm-agent.yaml --packager apk --target "dist/linux/packages/meerkat-agent_2.1.0_${arch}.apk"
+            envsubst < deploy/linux/nfpm-agent.yaml > "dist/linux/nfpm-${arch}.yaml"
+            "$NFPM" package --config "dist/linux/nfpm-${arch}.yaml" --packager deb --target "dist/linux/packages/meerkat-agent_2.1.0_${arch}.deb"
+            "$NFPM" package --config "dist/linux/nfpm-${arch}.yaml" --packager rpm --target "dist/linux/packages/meerkat-agent-2.1.0.${arch}.rpm"
+            "$NFPM" package --config "dist/linux/nfpm-${arch}.yaml" --packager apk --target "dist/linux/packages/meerkat-agent_2.1.0_${arch}.apk"
           done
           (cd dist/linux/packages && sha256sum * > SHA256SUMS.txt)
           ls -lh dist/linux/packages/
