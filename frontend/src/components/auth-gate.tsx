@@ -322,6 +322,21 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 >
                   Settings
                 </Link>
+                {principal.is_platform_admin && (
+                  <>
+                    <span>·</span>
+                    <Link
+                      href="/admin"
+                      className={`hover:text-foreground ${
+                        pathname === "/admin"
+                          ? "font-semibold text-emerald-400"
+                          : "text-emerald-400/90"
+                      }`}
+                    >
+                      Platform Admin
+                    </Link>
+                  </>
+                )}
               </nav>
             </div>
             {isClerkEnabled ? (

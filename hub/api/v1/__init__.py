@@ -21,6 +21,7 @@ from hub.api.v1 import (
     metrics,
     migration,
     nodes,
+    platform_admin,
     store_billing,
     tokens,
     vault,
@@ -38,6 +39,7 @@ api_router.include_router(nodes.router, tags=["nodes"])
 api_router.include_router(location.router, tags=["location"])
 api_router.include_router(map_tiles.router, tags=["map-tiles"])
 api_router.include_router(marketplace.router, tags=["marketplace"])
+api_router.include_router(platform_admin.router, tags=["platform-admin"])
 api_router.include_router(alerts.router, tags=["alerts"])
 api_router.include_router(agent_tokens.router, tags=["agent-tokens"])
 api_router.include_router(channels.router, tags=["channels"])

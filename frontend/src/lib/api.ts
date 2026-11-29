@@ -154,6 +154,7 @@ export interface PrincipalInfo {
   role: "owner" | "admin" | "viewer";
   tenant_id: string;
   group_id: string | null;
+  is_platform_admin?: boolean;
 }
 
 export interface AgentTokenInfo {
@@ -942,7 +943,109 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  platformAdminOverview: () =>
+    j<PlatformAdminOverview>(`/api/v1/platform-admin/overview`),
+
+  platformAdminSetTier: (tenantId: string, tier: string, durationDays = 365, reason?: string) =>
+    j<{ ok: boolean; tenant_id: string; slug: string; active_tier: string; max_nodes: number }>(
+      `/api/v1/platform-admin/tenants/${encodeURIComponent(tenantId)}/tier`,
+      {
+        method: "POST",
+        body: JSON.stringify({ tier, duration_days: durationDays, reason }),
+      },
+    ),
+
+  platformAdminSetStatus: (tenantId: string, isActive: boolean) =>
+    j<{ ok: boolean; tenant_id: string; slug: string; is_active: boolean }>(
+      `/api/v1/platform-admin/tenants/${encodeURIComponent(tenantId)}/status`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: isActive }),
+      },
+    ),
 };
+
+export interface PlatformAdminTenantRow {
+  id: string;
+  slug: string;
+  name: string;
+  is_active: boolean;
+  created_at: string | null;
+  owner_emails: string[];
+  users_count: number;
+  last_login_at: string | null;
+  nodes_total: number;
+  nodes_online: number;
+  groups_count: number;
+  plugins_count: number;
+  active_alerts: number;
+  active_tier: string;
+  max_nodes: number;
+  subscription_status: string;
+  stripe_customer_id: string | null;
+  current_period_end: string | null;
+}
+
+export interface PlatformAdminUserRow {
+  id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  clerk_linked: boolean;
+  is_active: boolean;
+  tenant_id: string;
+  tenant_slug: string;
+  tenant_name: string;
+  created_at: string | null;
+  last_login_at: string | null;
+}
+
+export interface PlatformAdminOverview {
+  generated_at: string;
+  kpis: {
+    total_tenants: number;
+    active_tenants: number;
+    total_users: number;
+    clerk_linked_users: number;
+    recent_signups_7d: number;
+    total_nodes: number;
+    online_nodes: number;
+    stale_nodes: number;
+    offline_nodes: number;
+    active_subscriptions: number;
+    trialing_subscriptions: number;
+    estimated_mrr_usd: number;
+    installed_plugins_count: number;
+    active_alerts_count: number;
+    webhook_failures_24h: number;
+    stripe_mode: "live" | "test" | "unconfigured";
+  };
+  tier_breakdown: Record<string, number>;
+  nodes_by_platform: Record<string, number>;
+  nodes_by_class: Record<string, number>;
+  tenants: PlatformAdminTenantRow[];
+  users: PlatformAdminUserRow[];
+  recent_audit: {
+    id: string;
+    tenant_slug: string;
+    actor: string;
+    action: string;
+    target_type: string;
+    target_id: string;
+    details: Record<string, unknown>;
+    created_at: string | null;
+  }[];
+  recent_webhooks: {
+    event_id: string;
+    event_type: string;
+    status: string;
+    livemode: boolean;
+    error: string | null;
+    received_at: string | null;
+    processed_at: string | null;
+  }[];
+}
 
 export interface MarketplaceInstallCommands {
   linux_macos: string;

@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # Bearer/X-Admin-Token required for mutating REST endpoints (license, groups,
     # alert rules). Empty = open (single-operator self-hosted default).
     admin_token: str = ""
+    # Comma-separated owner emails granted access to /admin platform console.
+    platform_admin_emails: str = ""
 
     # --- Liveness / watchdog -------------------------------------------
     node_stale_seconds: float = 25.0

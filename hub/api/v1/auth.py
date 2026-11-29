@@ -106,13 +106,17 @@ class LoginRequest(BaseModel):
 @router.get("/auth/me")
 async def current_principal(
     principal: Principal = Depends(authenticate),
+    session: AsyncSession = Depends(get_session),
 ) -> dict:
     """Return the authenticated identity needed for role-aware dashboard controls."""
+    from hub.deps import is_platform_admin
+
     return {
         "label": principal.label,
         "role": principal.role.value,
         "tenant_id": principal.tenant_id,
         "group_id": principal.group_id,
+        "is_platform_admin": await is_platform_admin(principal, session),
     }
 
 

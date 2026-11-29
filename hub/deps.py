@@ -201,3 +201,59 @@ async def viewer_scope(
         select(ClientGroup.slug).where(ClientGroup.id == principal.group_id)
     )
     return row.scalar_one_or_none()
+
+
+async def is_platform_admin(
+    principal: Principal,
+    session: AsyncSession,
+) -> bool:
+    """Return True only for the root ADMIN_TOKEN or an active OWNER whose email
+    is explicitly listed in PLATFORM_ADMIN_EMAILS."""
+    if principal.role != Role.OWNER or principal.label == "anonymous":
+        return False
+    if principal.label == "admin-token":
+        return True
+
+    raw = (get_settings().platform_admin_emails or "").strip()
+    if not raw:
+        return False
+    allowed = {
+        part.strip().lower()
+        for part in raw.split(",")
+        if part.strip()
+    }
+    if not allowed:
+        return False
+
+    candidate = principal.label.strip().lower()
+    if ":" in candidate:
+        candidate = candidate.split(":", 1)[1].strip()
+    if candidate not in allowed:
+        return False
+
+    from hub.models.auth import UserAccount
+
+    matched = (
+        await session.execute(
+            select(UserAccount.id).where(
+                UserAccount.tenant_id == principal.tenant_id,
+                UserAccount.email == candidate,
+                UserAccount.is_active.is_(True),
+                UserAccount.role == Role.OWNER,
+            )
+        )
+    ).scalar_one_or_none()
+    return matched is not None
+
+
+async def require_platform_admin(
+    principal: Principal = Depends(require_configured_owner),
+    session: AsyncSession = Depends(get_session),
+) -> Principal:
+    """Enforce platform super-admin access for cross-tenant analytics & management."""
+    if not await is_platform_admin(principal, session):
+        raise HTTPException(
+            status_code=403,
+            detail="Platform administrator access required.",
+        )
+    return principal
