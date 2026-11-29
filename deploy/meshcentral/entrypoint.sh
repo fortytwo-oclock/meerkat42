@@ -40,7 +40,7 @@ const cfg = {
       welcomeText: "Access your tenant-isolated Remote Console directly inside the OpenMeerkat Portal (https://app.openmeerkat.com/remote) with automatic SSO.",
       newAccounts: false,
       certUrl: `https://${host}:443/`,
-      allowedOrigin: [`https://${primaryDomain}`, `https://${host}`],
+      allowedOrigin: [primaryDomain, host],
     },
   },
 };
