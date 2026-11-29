@@ -11,6 +11,7 @@ import {
   ExternalLink,
   LayoutDashboard,
   Mail,
+  Monitor,
   Plus,
   Server,
   Settings,
@@ -20,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AddDeviceModal } from "@/components/add-device-modal";
-import { api, type Group } from "@/lib/api";
+import { api, type Group, type RemoteAccessStatus } from "@/lib/api";
 import { DEDICATED_BOX_DETAIL, getPlanDetail, tierRank } from "@/lib/plans";
 
 type PortalData = Awaited<ReturnType<typeof api.portalSummary>>;
@@ -35,6 +36,7 @@ const PORTAL_TABS: { id: PortalTab; label: string; icon: typeof LayoutDashboard 
 export default function PortalPage() {
   const [activeTab, setActiveTab] = useState<PortalTab>("overview");
   const [data, setData] = useState<PortalData | null>(null);
+  const [remoteStatus, setRemoteStatus] = useState<RemoteAccessStatus | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
@@ -47,9 +49,14 @@ export default function PortalPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [summary, grpRes] = await Promise.all([api.portalSummary(), api.groups()]);
+      const [summary, grpRes, raStatus] = await Promise.all([
+        api.portalSummary(),
+        api.groups(),
+        api.remoteAccessStatus().catch(() => null),
+      ]);
       setData(summary);
       setGroups(grpRes.groups || []);
+      setRemoteStatus(raStatus);
     } finally {
       setLoading(false);
     }
@@ -466,6 +473,117 @@ export default function PortalPage() {
                     );
                   })}
                 </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Remote Control & Web Terminal Add-on (MeshCentral) */}
+          {remoteStatus && (
+            <Card className="border-emerald-500/35 bg-emerald-500/5">
+              <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                    <Monitor className="h-4 w-4 text-emerald-400" />
+                    Remote Control &amp; Web Terminal Add-on
+                    <Badge variant="outline">MeshCentral · Tenant Isolated</Badge>
+                    {remoteStatus.entitled && (
+                      <Badge className="bg-emerald-500/20 text-emerald-300">
+                        {remoteStatus.source === "enterprise"
+                          ? "Included in Enterprise"
+                          : "Active"}
+                      </Badge>
+                    )}
+                  </CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    Browser-based Remote Desktop (KVM), Web Terminal, and File Transfer — strictly isolated per workspace. Included free in Enterprise, or add to Starter, Power, or Team.
+                  </p>
+                </div>
+                <div className="text-left sm:text-right">
+                  <p className="text-lg font-bold">
+                    {remoteStatus.source === "enterprise"
+                      ? "Included"
+                      : interval === "year" && remoteStatus.addon.annual_available
+                        ? remoteStatus.addon.yearly_label
+                        : remoteStatus.addon.monthly_label}
+                  </p>
+                  {remoteStatus.source !== "enterprise" &&
+                    interval === "year" &&
+                    remoteStatus.addon.annual_available && (
+                      <p className="text-[11px] font-medium text-emerald-400">
+                        $12.50/mo · save 2 months
+                      </p>
+                    )}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <ul className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                  {[
+                    "Isolated MeshCentral device group & scoped user per tenant",
+                    "1-click Remote Desktop (KVM), Web Terminal & File Transfer",
+                    "Zero-login AES-256-GCM SSO directly from any device page",
+                    "Remote MeshAgent deployment via OpenMeerkat Go Edge Agent",
+                  ].map((item) => (
+                    <li key={item} className="flex items-start gap-2">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                {remoteStatus.entitled ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href="/">
+                      <Button size="sm" variant="outline">
+                        Open Fleet &amp; Launch Remote Session
+                        <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                      </Button>
+                    </Link>
+                    {remoteStatus.source === "addon" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busyPlan !== null}
+                        onClick={() => void openBillingPortal()}
+                      >
+                        Manage Add-on Billing
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={busyPlan !== null || !remoteStatus.addon.stripe_available}
+                    onClick={async () => {
+                      setBusyPlan("remote_access_addon");
+                      setBillingErr(null);
+                      try {
+                        const res = await api.remoteAccessAddonCheckout(
+                          interval === "year" && remoteStatus.addon.annual_available
+                            ? "year"
+                            : "month",
+                        );
+                        if (res.url) {
+                          window.location.href = res.url;
+                        }
+                      } catch (e) {
+                        setBillingErr(
+                          e instanceof Error
+                            ? e.message
+                            : "Unable to start Remote Access add-on checkout.",
+                        );
+                      } finally {
+                        setBusyPlan(null);
+                      }
+                    }}
+                  >
+                    {busyPlan === "remote_access_addon"
+                      ? "Opening Stripe Checkout…"
+                      : `Add Remote Access (${
+                          interval === "year" && remoteStatus.addon.annual_available
+                            ? remoteStatus.addon.yearly_label
+                            : remoteStatus.addon.monthly_label
+                        })`}
+                  </Button>
+                )}
               </CardContent>
             </Card>
           )}

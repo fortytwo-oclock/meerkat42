@@ -964,7 +964,109 @@ export const api = {
         body: JSON.stringify({ is_active: isActive }),
       },
     ),
+
+  platformAdminSetRemoteAccess: (tenantId: string, enabled: boolean, reason?: string) =>
+    j<{ ok: boolean; tenant_id: string; slug: string; remote_access_enabled: boolean }>(
+      `/api/v1/platform-admin/tenants/${encodeURIComponent(tenantId)}/remote-access`,
+      {
+        method: "POST",
+        body: JSON.stringify({ enabled, reason }),
+      },
+    ),
+
+  remoteAccessStatus: () => j<RemoteAccessStatus>(`/api/v1/remote-access/status`),
+
+  remoteAccessAddonCheckout: (interval: "month" | "year" = "month") =>
+    j<{ url: string | null; already_active?: boolean; source?: string; interval?: string }>(
+      `/api/v1/remote-access/addon/checkout`,
+      { method: "POST", body: JSON.stringify({ interval }) },
+    ),
+
+  remoteAccessProvision: () =>
+    j<{
+      ok: boolean;
+      mesh_group_id: string;
+      mesh_group_hex: string;
+      mesh_username: string;
+      install_commands: RemoteAccessInstallCommands;
+    }>(`/api/v1/remote-access/provision`, { method: "POST" }),
+
+  remoteAccessSyncNodes: () =>
+    j<{
+      mesh_nodes: MeshCentralNode[];
+      matched_count: number;
+    }>(`/api/v1/remote-access/nodes`),
+
+  remoteAccessInstallAgent: (nodeId: string) =>
+    j<{
+      command_id: string;
+      status: string;
+      mesh_group_id: string;
+      install_commands: RemoteAccessInstallCommands;
+    }>(`/api/v1/remote-access/nodes/${encodeURIComponent(nodeId)}/install`, {
+      method: "POST",
+    }),
+
+  remoteAccessLinkNode: (nodeId: string, meshNodeId: string) =>
+    j<{ ok: boolean; node_id: string; mesh_node_id: string }>(
+      `/api/v1/remote-access/nodes/${encodeURIComponent(nodeId)}/link`,
+      { method: "POST", body: JSON.stringify({ mesh_node_id: meshNodeId }) },
+    ),
+
+  remoteAccessStartSession: (nodeId: string, mode: "desktop" | "terminal" | "files") =>
+    j<{
+      url: string;
+      mode: "desktop" | "terminal" | "files";
+      node_id: string;
+      mesh_node_id: string;
+      mesh_group_id: string;
+    }>(`/api/v1/remote-access/nodes/${encodeURIComponent(nodeId)}/session`, {
+      method: "POST",
+      body: JSON.stringify({ mode }),
+    }),
 };
+
+export interface RemoteAccessInstallCommands {
+  server_url: string;
+  mesh_id_hex: string;
+  linux_sh: string;
+  macos_sh: string;
+  windows_ps1: string;
+  msh_url: string;
+  host: string;
+}
+
+export interface MeshCentralNode {
+  mesh_node_id: string;
+  node_suffix: string;
+  name: string;
+  osdesc: string;
+  ip: string;
+  online: boolean;
+  conn: number;
+}
+
+export interface RemoteAccessStatus {
+  configured: boolean;
+  entitled: boolean;
+  source: "enterprise" | "addon" | "platform_admin" | "none" | string;
+  server_url: string;
+  tenant_mesh_provisioned: boolean;
+  mesh_group_id: string | null;
+  mesh_username: string | null;
+  install_commands: RemoteAccessInstallCommands | null;
+  addon: {
+    name: string;
+    included_in: string[];
+    monthly_usd: number;
+    yearly_usd: number;
+    monthly_label: string;
+    yearly_label: string;
+    annual_available: boolean;
+    stripe_available: boolean;
+    trial_days: number;
+  };
+}
 
 export interface PlatformAdminTenantRow {
   id: string;

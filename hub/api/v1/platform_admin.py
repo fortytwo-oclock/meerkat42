@@ -502,3 +502,45 @@ async def set_tenant_status(
         "slug": tenant.slug,
         "is_active": bool(tenant.is_active),
     }
+
+
+class SetRemoteAccessRequest(BaseModel):
+    enabled: bool
+    reason: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/platform-admin/tenants/{tenant_id}/remote-access")
+async def set_tenant_remote_access(
+    tenant_id: str,
+    body: SetRemoteAccessRequest,
+    session: AsyncSession = Depends(get_session),
+    principal: Principal = Depends(require_platform_admin),
+) -> dict:
+    """Grant or revoke the MeshCentral Remote Access add-on for a tenant."""
+    from hub.services.meshcentral import get_or_create_tenant_settings
+
+    tenant = await session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+
+    ts = await get_or_create_tenant_settings(session, tenant.id)
+    ts.remote_access_enabled = bool(body.enabled)
+    await remote_repo.append_audit(
+        session,
+        tenant_id=tenant.id,
+        actor=principal.label,
+        action="platform_admin.set_remote_access",
+        target_type="tenant",
+        target_id=tenant.id,
+        details={
+            "enabled": ts.remote_access_enabled,
+            "reason": body.reason or "Platform admin override",
+        },
+    )
+    await session.commit()
+    return {
+        "ok": True,
+        "tenant_id": tenant.id,
+        "slug": tenant.slug,
+        "remote_access_enabled": ts.remote_access_enabled,
+    }

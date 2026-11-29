@@ -98,6 +98,19 @@ async def process_subscription_event(
     tenant, _ = await tenants_repo.get_or_create_named(
         session, tenant_slug, customer_name
     )
+
+    # Independent add-on subscription (e.g. MeshCentral Remote Access $15/mo):
+    # toggle TenantSettings entitlement without overwriting the tenant's main tier license.
+    addon_product = (settings.stripe_remote_access_product_id or "").strip()
+    if addon_product and product_id == addon_product:
+        from hub.services.meshcentral import get_or_create_tenant_settings
+
+        ts = await get_or_create_tenant_settings(session, tenant.id)
+        ts.remote_access_enabled = status in LICENSED_STATUSES
+        ts.remote_access_subscription_id = subscription_id if status in LICENSED_STATUSES else None
+        await session.flush()
+        return None
+
     try:
         event_created = int(event.get("created", 0))
     except (TypeError, ValueError) as exc:

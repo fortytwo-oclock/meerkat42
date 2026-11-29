@@ -77,6 +77,14 @@ services:
       STRIPE_EXTENDED_CIRCLE_PRODUCT_ID: ${STRIPE_EXTENDED_CIRCLE_PRODUCT_ID:-}
       STRIPE_EXTENDED_CIRCLE_MONTHLY_PRICE_ID: ${STRIPE_EXTENDED_CIRCLE_MONTHLY_PRICE_ID:-}
       STRIPE_EXTENDED_CIRCLE_YEARLY_PRICE_ID: ${STRIPE_EXTENDED_CIRCLE_YEARLY_PRICE_ID:-}
+      STRIPE_REMOTE_ACCESS_PRODUCT_ID: ${STRIPE_REMOTE_ACCESS_PRODUCT_ID:-}
+      STRIPE_REMOTE_ACCESS_MONTHLY_PRICE_ID: ${STRIPE_REMOTE_ACCESS_MONTHLY_PRICE_ID:-}
+      STRIPE_REMOTE_ACCESS_YEARLY_PRICE_ID: ${STRIPE_REMOTE_ACCESS_YEARLY_PRICE_ID:-}
+      MESHCENTRAL_PUBLIC_URL: ${MESHCENTRAL_PUBLIC_URL:-https://remote.openmeerkat.com}
+      MESHCENTRAL_INTERNAL_URL: ${MESHCENTRAL_INTERNAL_URL:-http://meshcentral:4430}
+      MESHCENTRAL_LOGIN_COOKIE_KEY: ${MESHCENTRAL_LOGIN_COOKIE_KEY:-}
+      MESHCENTRAL_ADMIN_USER: ${MESHCENTRAL_ADMIN_USER:-omk_system}
+      MESHCENTRAL_ADMIN_PASS: ${MESHCENTRAL_ADMIN_PASS:-}
       BILLING_SUCCESS_URL: https://${DOMAIN}/settings?checkout=success
       BILLING_CANCEL_URL: https://${DOMAIN}/settings?checkout=canceled
       BILLING_PORTAL_RETURN_URL: https://${DOMAIN}/settings
@@ -174,12 +182,29 @@ services:
         condition: service_healthy
     networks: [edge]
 
+  meshcentral:
+    image: ghcr.io/ylianst/meshcentral:latest
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/omk-entrypoint.sh"]
+    environment:
+      DOMAIN: ${DOMAIN:-app.openmeerkat.com}
+      MESHCENTRAL_HOSTNAME: ${MESHCENTRAL_HOSTNAME:-remote.openmeerkat.com}
+      MESHCENTRAL_LOGIN_COOKIE_KEY: ${MESHCENTRAL_LOGIN_COOKIE_KEY:-}
+      MESHCENTRAL_ADMIN_USER: ${MESHCENTRAL_ADMIN_USER:-omk_system}
+      MESHCENTRAL_ADMIN_PASS: ${MESHCENTRAL_ADMIN_PASS:-}
+    volumes:
+      - ./meshcentral/entrypoint.sh:/omk-entrypoint.sh:ro
+      - meshcentral-data:/opt/meshcentral/meshcentral-data
+      - meshcentral-files:/opt/meshcentral/meshcentral-files
+    networks: [backend, edge]
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN}
       CIRCLE_DOMAIN: ${CIRCLE_DOMAIN:-circle.openmeerkat.com}
+      MESHCENTRAL_HOSTNAME: ${MESHCENTRAL_HOSTNAME:-remote.openmeerkat.com}
     ports:
       - "80:80"
       - "443:443"
@@ -195,6 +220,8 @@ services:
         condition: service_started
       circle-web:
         condition: service_started
+      meshcentral:
+        condition: service_started
     networks: [edge]
 
 networks:
@@ -206,3 +233,5 @@ volumes:
   postgres-data:
   caddy-data:
   caddy-config:
+  meshcentral-data:
+  meshcentral-files:

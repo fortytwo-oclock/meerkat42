@@ -72,6 +72,11 @@ ENTERPRISE_FEATURES: dict[str, dict[str, str]] = {
         "category": "branding",
         "description": "Custom product name, logo, colors, and branded enterprise store builds.",
     },
+    "remote_access": {
+        "name": "Remote Control & Web Terminal (MeshCentral)",
+        "category": "operations",
+        "description": "Tenant-isolated remote desktop (KVM), web terminal, and file transfer powered by MeshCentral & MeshAgent.",
+    },
 }
 
 COMMUNITY_CLAIMS: dict[str, Any] = {

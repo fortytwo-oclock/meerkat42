@@ -109,6 +109,34 @@ def _migrate_hub(payload: dict) -> dict:
     return out
 
 
+_MESH_HEX = re.compile(r"^[0-9A-Fa-f]{64}$")
+
+
+def _meshagent_install(payload: dict) -> dict:
+    if set(payload) != {"server_url", "mesh_id_hex"}:
+        raise CommandPolicyError("meshagent_install requires only server_url and mesh_id_hex")
+    raw_url = payload.get("server_url")
+    mesh_hex = payload.get("mesh_id_hex")
+    if not isinstance(raw_url, str) or len(raw_url.strip()) > 256:
+        raise CommandPolicyError("invalid server_url")
+    if not isinstance(mesh_hex, str) or not _MESH_HEX.fullmatch(mesh_hex.strip()):
+        raise CommandPolicyError("mesh_id_hex must be a 64-character hex MeshID")
+    from urllib.parse import urlsplit
+
+    url = raw_url.strip().rstrip("/")
+    parsed = urlsplit(url)
+    is_local_http = parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
+    if (parsed.scheme != "https" and not is_local_http) or not parsed.netloc:
+        raise CommandPolicyError("server_url must be a valid https:// URL")
+    return {"server_url": url, "mesh_id_hex": mesh_hex.strip().upper()}
+
+
+def _meshagent_uninstall(payload: dict) -> dict:
+    if payload:
+        raise CommandPolicyError("meshagent_uninstall does not accept a payload")
+    return {}
+
+
 POLICIES: dict[str, CommandPolicy] = {
     "ping": CommandPolicy(destructive=False, validate=_empty),
     "proxmox_start": CommandPolicy(destructive=False, validate=_proxmox_guest, timeout_seconds=120),
@@ -129,6 +157,12 @@ POLICIES: dict[str, CommandPolicy] = {
     ),
     "migrate_hub": CommandPolicy(
         destructive=True, validate=_migrate_hub, timeout_seconds=60
+    ),
+    "meshagent_install": CommandPolicy(
+        destructive=False, validate=_meshagent_install, timeout_seconds=180
+    ),
+    "meshagent_uninstall": CommandPolicy(
+        destructive=True, validate=_meshagent_uninstall, timeout_seconds=120
     ),
 }
 

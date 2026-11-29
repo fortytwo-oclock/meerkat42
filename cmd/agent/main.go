@@ -13,6 +13,7 @@ import (
 
 	"control-plane/pkg/diagnostics"
 	"control-plane/pkg/dockerctl"
+	"control-plane/pkg/meshagent"
 	"control-plane/pkg/proxmox"
 	"control-plane/pkg/telemetry"
 	"control-plane/pkg/tunnel"
@@ -115,6 +116,18 @@ func buildCommandHandler(proxmoxClient *proxmox.Client, dockerClient *dockerctl.
 				return nil, err
 			}
 			return map[string]string{"diagnostic": name, "output": output}, nil
+		case "meshagent_install":
+			serverURL, _ := payload["server_url"].(string)
+			meshIDHex, _ := payload["mesh_id_hex"].(string)
+			ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+			defer cancel()
+			log.Printf("[MeshAgent] Installing remote access agent from %s", serverURL)
+			return meshagent.Install(ctx, serverURL, meshIDHex)
+		case "meshagent_uninstall":
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			defer cancel()
+			log.Printf("[MeshAgent] Uninstalling remote access agent")
+			return meshagent.Uninstall(ctx)
 		default:
 			return nil, fmt.Errorf("unsupported action %q", action)
 		}

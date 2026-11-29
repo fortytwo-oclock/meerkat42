@@ -64,3 +64,19 @@
 meerkatcircle.com, www.meerkatcircle.com, www.meerkatcircle.app {
 	redir https://meerkatcircle.app{uri} permanent
 }
+
+{$MESHCENTRAL_HOSTNAME:remote.openmeerkat.com} {
+	reverse_proxy meshcentral:4430 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "frame-ancestors 'self' https://app.openmeerkat.com https://*.openmeerkat.com;"
+		-Server
+		-X-Powered-By
+	}
+}

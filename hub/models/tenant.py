@@ -77,6 +77,13 @@ class TenantSettings(Base):
     action1_client_secret: Mapped[Optional[str]] = mapped_column(Text, default=None)
     action1_org_id: Mapped[Optional[str]] = mapped_column(String(128), default=None)
 
+    # Per-Tenant Isolated MeshCentral Remote Access Add-on
+    remote_access_enabled: Mapped[bool] = mapped_column(default=False)
+    remote_access_subscription_id: Mapped[Optional[str]] = mapped_column(String(128), default=None)
+    mesh_group_id: Mapped[Optional[str]] = mapped_column(String(128), default=None)
+    mesh_group_hex: Mapped[Optional[str]] = mapped_column(String(128), default=None)
+    mesh_username: Mapped[Optional[str]] = mapped_column(String(128), default=None)
+
     updated_at: Mapped[datetime] = mapped_column(
         TZDateTime, default=utcnow, onupdate=utcnow
     )

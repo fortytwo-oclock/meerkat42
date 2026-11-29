@@ -112,6 +112,15 @@ async def agent_stream(websocket: WebSocket) -> None:
                 platform=handshake.get("platform"),
                 hardware_info=handshake.get("hardware"),
             )
+            hw_mesh_id = (
+                (handshake.get("hardware") or {}).get("mesh_node_id")
+                if isinstance(handshake.get("hardware"), dict)
+                else None
+            )
+            if isinstance(hw_mesh_id, str) and hw_mesh_id.strip():
+                labels = dict(node.labels or {})
+                labels["mesh_node_id"] = hw_mesh_id.strip()[:160]
+                node.labels = labels
             # A completed authenticated handshake is positive proof that the
             # node recovered. Do not wait for the watchdog to infer a state
             # transition after upsert_handshake has already marked it ONLINE.
@@ -188,6 +197,14 @@ async def _handle_command_result(node_id: str, tenant_id: str, data: dict) -> No
             ok=bool(data.get("ok", not data.get("error"))), result=data.get("result"),
             error=data.get("error"), max_result_bytes=settings.remote_command_max_result_bytes,
         )
+        if command is not None and command.action == "meshagent_install" and isinstance(data.get("result"), dict):
+            reported_mesh_id = data["result"].get("mesh_node_id")
+            if isinstance(reported_mesh_id, str) and reported_mesh_id.strip():
+                node = await nodes_repo.get_for_tenant(session, tenant_id, node_id)
+                if node is not None:
+                    labels = dict(node.labels or {})
+                    labels["mesh_node_id"] = reported_mesh_id.strip()[:160]
+                    node.labels = labels
     if command is not None:
         await bus.publish({
             "type": "command.complete", "node_id": node_id,

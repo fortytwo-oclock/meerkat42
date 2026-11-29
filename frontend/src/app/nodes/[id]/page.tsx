@@ -23,6 +23,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/status-badge";
 import { DeviceEditModal } from "@/components/device-edit-modal";
+import { RemoteAccessPanel } from "@/components/remote-access-panel";
 import { useLiveStream } from "@/hooks/useLiveStream";
 import {
   api,
@@ -375,6 +376,19 @@ export default function NodeDetailPage() {
       {liveTailMsg && (
         <p className="text-xs text-muted-foreground">{liveTailMsg}</p>
       )}
+
+      <RemoteAccessPanel
+        nodeId={node.node_id}
+        hostname={node.hostname}
+        platform={node.platform}
+        meshNodeId={
+          typeof node.labels?.mesh_node_id === "string" ? node.labels.mesh_node_id : null
+        }
+        onUpdated={() => {
+          void reloadNodeAndGroups();
+          void loadCommands();
+        }}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {hardware && (

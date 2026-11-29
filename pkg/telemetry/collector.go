@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"control-plane/pkg/meshagent"
 	"control-plane/pkg/proxmox"
 )
 
@@ -105,6 +106,12 @@ func (c *Collector) Hostname() string {
 // HardwareInfo returns static/slow-changing hardware inventory for handshakes.
 func (c *Collector) HardwareInfo() map[string]interface{} {
 	_, _, _, hw := c.collectPlatformInfo()
+	if hw == nil {
+		hw = map[string]interface{}{}
+	}
+	if meshID := meshagent.DetectNodeID(context.Background()); meshID != "" {
+		hw["mesh_node_id"] = meshID
+	}
 	return hw
 }
 
