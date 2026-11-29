@@ -525,8 +525,24 @@ async def mobile_agent_checkin(
     telemetry["metrics"] = metrics
     node.last_telemetry = telemetry
 
+    from sqlalchemy import select
+    from hub.models import CircleCheckinEvent, CircleMember
+
+    circle_member = (
+        await session.execute(
+            select(CircleMember).where(CircleMember.node_id == node.node_id).limit(1)
+        )
+    ).scalar_one_or_none()
+
+    prev_zone = (
+        node.last_location.get("zone")
+        if isinstance(node.last_location, dict)
+        else None
+    )
+
     zone_name: str | None = None
-    if req.location is not None:
+    sharing_paused = bool(circle_member is not None and not circle_member.sharing_enabled)
+    if req.location is not None and not sharing_paused:
         raw_loc = {
             "lat": float(req.location.lat),
             "lon": float(req.location.lon),
@@ -549,6 +565,34 @@ async def mobile_agent_checkin(
                 loc,
                 battery_pct=req.battery_pct,
             )
+            if circle_member is not None:
+                circle_member.last_checkin_at = datetime.now(timezone.utc)
+                if zone_name and zone_name != prev_zone:
+                    session.add(
+                        CircleCheckinEvent(
+                            circle_id=circle_member.circle_id,
+                            member_id=circle_member.id,
+                            kind="place_enter",
+                            message=f"{circle_member.display_name} arrived at {zone_name}",
+                            lat=loc["lat"],
+                            lon=loc["lon"],
+                            place_name=zone_name,
+                        )
+                    )
+                elif prev_zone and not zone_name:
+                    session.add(
+                        CircleCheckinEvent(
+                            circle_id=circle_member.circle_id,
+                            member_id=circle_member.id,
+                            kind="place_exit",
+                            message=f"{circle_member.display_name} left {prev_zone}",
+                            lat=loc["lat"],
+                            lon=loc["lon"],
+                            place_name=prev_zone,
+                        )
+                    )
+    elif circle_member is not None and not sharing_paused:
+        circle_member.last_checkin_at = datetime.now(timezone.utc)
 
     await session.commit()
 
@@ -566,6 +610,7 @@ async def mobile_agent_checkin(
         "node_id": node.node_id,
         "status": "online",
         "zone": zone_name,
+        "sharing_paused": sharing_paused,
         "checked_in_at": now_iso,
     }
 

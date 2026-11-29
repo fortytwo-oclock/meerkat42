@@ -8,6 +8,7 @@ from hub.models.auth import (
     UserAccount,
 )
 from hub.models.billing import BillingSubscription, IssuedLicense, StripeWebhookEvent
+from hub.models.circle import CircleCheckinEvent, CircleMember, FamilyCircle
 from hub.models.enterprise import GeofenceZone, PushDevice
 from hub.models.license import LicenseRecord
 from hub.models.metric import MetricPoint, MetricRollup
@@ -41,4 +42,7 @@ __all__ = [
     "MetricRollup",
     "PushDevice",
     "GeofenceZone",
+    "FamilyCircle",
+    "CircleMember",
+    "CircleCheckinEvent",
 ]

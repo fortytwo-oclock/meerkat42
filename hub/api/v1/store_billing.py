@@ -76,6 +76,33 @@ STORE_PLAN_CATALOG: list[dict[str, Any]] = [
         "monthly_price_usd": 99.0,
         "yearly_price_usd": 990.0,
         "summary": "Unlimited devices · Places geofencing, OIDC SSO, white-label & SIEM",
+        "app": "fleet",
+    },
+    {
+        "tier": "family_circle",
+        "title": "Family Circle",
+        "max_nodes": 6,
+        "max_members": 6,
+        "features": ["circles", "geofencing", "location_history", "push"],
+        "monthly_sku": "openmeerkat_family_circle_monthly",
+        "yearly_sku": "openmeerkat_family_circle_yearly",
+        "monthly_price_usd": 4.99,
+        "yearly_price_usd": 49.0,
+        "summary": "Up to 6 people · 1 person pays, everyone else joins free · Unlimited Places & 7-day breadcrumbs",
+        "app": "circle",
+    },
+    {
+        "tier": "extended_circle",
+        "title": "Extended Circle",
+        "max_nodes": 15,
+        "max_members": 15,
+        "features": ["circles", "geofencing", "location_history", "push", "multi_circle"],
+        "monthly_sku": "openmeerkat_extended_circle_monthly",
+        "yearly_sku": "openmeerkat_extended_circle_yearly",
+        "monthly_price_usd": 8.99,
+        "yearly_price_usd": 89.0,
+        "summary": "Up to 15 people · 1 person pays, everyone else joins free · Multiple circles & 30-day breadcrumbs",
+        "app": "circle",
     },
 ]
 
@@ -330,19 +357,34 @@ class StorePurchaseVerifyRequest(BaseModel):
 
 
 @router.get("/billing/store/catalog")
-async def get_store_catalog() -> dict:
+async def get_store_catalog(app: str | None = None) -> dict:
     """Return canonical Apple App Store & Google Play subscription SKUs and tier entitlements."""
     settings = get_settings()
+    target = (app or "fleet").strip().lower()
+    if target == "all":
+        plans = STORE_PLAN_CATALOG
+    elif target == "circle":
+        plans = [p for p in STORE_PLAN_CATALOG if p.get("app") == "circle"]
+    else:
+        plans = [p for p in STORE_PLAN_CATALOG if p.get("app", "fleet") == "fleet"]
     return {
-        "bundle_id": settings.apple_bundle_id,
-        "package_name": settings.google_play_package_name,
+        "bundle_id": (
+            "com.openmeerkat.circle"
+            if target == "circle"
+            else settings.apple_bundle_id
+        ),
+        "package_name": (
+            "com.openmeerkat.circle"
+            if target == "circle"
+            else settings.google_play_package_name
+        ),
         "apple_configured": bool(
             settings.apple_app_store_issuer_id
             and settings.apple_app_store_key_id
             and settings.apple_app_store_private_key
         ),
         "google_configured": bool(settings.google_play_service_account_json),
-        "plans": STORE_PLAN_CATALOG,
+        "plans": plans,
     }
 
 

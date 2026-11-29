@@ -13,6 +13,9 @@ data/
 frontend/node_modules/
 frontend/.next/
 frontend/public/maplibre-gl-worker.js
+apps/meerkat_circle_web/node_modules/
+apps/meerkat_circle_web/.next/
+apps/meerkat_circle_web/public/maplibre-gl-worker.js
 
 # Env
 .env

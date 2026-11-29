@@ -1,0 +1,455 @@
+import 'dart:convert';
+
+const String kDefaultHubUrl = 'https://app.openmeerkat.com';
+const String kClerkProductionUrl = 'https://clerk.openmeerkat.com';
+const String kOpenFreeMapLibertyStyle = 'https://tiles.openfreemap.org/styles/liberty';
+const String kOpenFreeMapFiordStyle = 'https://tiles.openfreemap.org/styles/fiord';
+
+Map<String, dynamic> decodeJsonObject(String raw) {
+  if (raw.trim().isEmpty) return <String, dynamic>{};
+  final decoded = jsonDecode(raw);
+  if (decoded is Map<String, dynamic>) return decoded;
+  return <String, dynamic>{};
+}
+
+class CircleConnectionConfig {
+  const CircleConnectionConfig({
+    this.hubBaseUrl = kDefaultHubUrl,
+    this.hubToken = '',
+    this.email = '',
+    this.displayName = '',
+    this.activeCircleId = '',
+    this.checkinToken = '',
+    this.nodeId = '',
+    this.clientGroup = '',
+    this.backgroundSharingEnabled = true,
+    this.mapStyle = 'fiord',
+  });
+
+  final String hubBaseUrl;
+  final String hubToken;
+  final String email;
+  final String displayName;
+  final String activeCircleId;
+  final String checkinToken;
+  final String nodeId;
+  final String clientGroup;
+  final bool backgroundSharingEnabled;
+  final String mapStyle; // 'liberty' | 'fiord'
+
+  String get restBaseUrl {
+    final trimmed = hubBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    return trimmed.isEmpty ? kDefaultHubUrl : trimmed;
+  }
+
+  bool get isSignedIn => hubToken.trim().isNotEmpty;
+
+  CircleConnectionConfig copyWith({
+    String? hubBaseUrl,
+    String? hubToken,
+    String? email,
+    String? displayName,
+    String? activeCircleId,
+    String? checkinToken,
+    String? nodeId,
+    String? clientGroup,
+    bool? backgroundSharingEnabled,
+    String? mapStyle,
+  }) {
+    return CircleConnectionConfig(
+      hubBaseUrl: hubBaseUrl ?? this.hubBaseUrl,
+      hubToken: hubToken ?? this.hubToken,
+      email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
+      activeCircleId: activeCircleId ?? this.activeCircleId,
+      checkinToken: checkinToken ?? this.checkinToken,
+      nodeId: nodeId ?? this.nodeId,
+      clientGroup: clientGroup ?? this.clientGroup,
+      backgroundSharingEnabled:
+          backgroundSharingEnabled ?? this.backgroundSharingEnabled,
+      mapStyle: mapStyle ?? this.mapStyle,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'hub_base_url': hubBaseUrl,
+        'hub_token': hubToken,
+        'email': email,
+        'display_name': displayName,
+        'active_circle_id': activeCircleId,
+        'checkin_token': checkinToken,
+        'node_id': nodeId,
+        'client_group': clientGroup,
+        'background_sharing_enabled': backgroundSharingEnabled,
+        'map_style': mapStyle,
+      };
+
+  factory CircleConnectionConfig.fromJson(Map<String, dynamic> json) {
+    return CircleConnectionConfig(
+      hubBaseUrl: (json['hub_base_url'] as String?) ?? kDefaultHubUrl,
+      hubToken: (json['hub_token'] as String?) ?? '',
+      email: (json['email'] as String?) ?? '',
+      displayName: (json['display_name'] as String?) ?? '',
+      activeCircleId: (json['active_circle_id'] as String?) ?? '',
+      checkinToken: (json['checkin_token'] as String?) ?? '',
+      nodeId: (json['node_id'] as String?) ?? '',
+      clientGroup: (json['client_group'] as String?) ?? '',
+      backgroundSharingEnabled: json['background_sharing_enabled'] != false,
+      mapStyle: (json['map_style'] as String?) ?? 'fiord',
+    );
+  }
+}
+
+class MemberLocation {
+  const MemberLocation({
+    required this.lat,
+    required this.lon,
+    this.accuracyM,
+    this.speedMps,
+    this.zone,
+    this.source,
+    this.updatedAt,
+  });
+
+  final double lat;
+  final double lon;
+  final double? accuracyM;
+  final double? speedMps;
+  final String? zone;
+  final String? source;
+  final String? updatedAt;
+
+  int? get speedMph {
+    final s = speedMps;
+    if (s == null || s < 0.9) return null;
+    return (s * 2.23694).round();
+  }
+
+  factory MemberLocation.fromJson(Map<String, dynamic> json) {
+    return MemberLocation(
+      lat: (json['lat'] as num).toDouble(),
+      lon: (json['lon'] as num).toDouble(),
+      accuracyM: (json['accuracy_m'] as num?)?.toDouble(),
+      speedMps: (json['speed_mps'] as num?)?.toDouble(),
+      zone: json['zone'] as String?,
+      source: json['source'] as String?,
+      updatedAt: json['updated_at'] as String?,
+    );
+  }
+}
+
+class CircleMember {
+  const CircleMember({
+    required this.id,
+    required this.displayName,
+    required this.email,
+    required this.initials,
+    required this.avatarColor,
+    required this.role,
+    required this.isPayer,
+    required this.sharingEnabled,
+    required this.status,
+    this.nodeId,
+    this.platform,
+    this.lastSeen,
+    this.batteryPct,
+    this.batteryCharging,
+    this.location,
+  });
+
+  final String id;
+  final String displayName;
+  final String email;
+  final String initials;
+  final String avatarColor;
+  final String role;
+  final bool isPayer;
+  final bool sharingEnabled;
+  final String status;
+  final String? nodeId;
+  final String? platform;
+  final String? lastSeen;
+  final double? batteryPct;
+  final bool? batteryCharging;
+  final MemberLocation? location;
+
+  factory CircleMember.fromJson(Map<String, dynamic> json) {
+    final locRaw = json['location'];
+    return CircleMember(
+      id: (json['id'] as String?) ?? '',
+      displayName: (json['display_name'] as String?) ?? 'Member',
+      email: (json['email'] as String?) ?? '',
+      initials: (json['initials'] as String?) ?? 'MC',
+      avatarColor: (json['avatar_color'] as String?) ?? '#10b981',
+      role: (json['role'] as String?) ?? 'member',
+      isPayer: json['is_payer'] == true,
+      sharingEnabled: json['sharing_enabled'] != false,
+      status: (json['status'] as String?) ?? 'UNKNOWN',
+      nodeId: json['node_id'] as String?,
+      platform: json['platform'] as String?,
+      lastSeen: json['last_seen'] as String?,
+      batteryPct: (json['battery_pct'] as num?)?.toDouble(),
+      batteryCharging: json['battery_charging'] as bool?,
+      location: locRaw is Map<String, dynamic> &&
+              locRaw['lat'] != null &&
+              locRaw['lon'] != null
+          ? MemberLocation.fromJson(locRaw)
+          : null,
+    );
+  }
+}
+
+class CirclePlace {
+  const CirclePlace({
+    required this.id,
+    required this.name,
+    required this.lat,
+    required this.lon,
+    required this.radiusM,
+    required this.alertOnEnter,
+    required this.alertOnExit,
+  });
+
+  final String id;
+  final String name;
+  final double lat;
+  final double lon;
+  final double radiusM;
+  final bool alertOnEnter;
+  final bool alertOnExit;
+
+  factory CirclePlace.fromJson(Map<String, dynamic> json) {
+    return CirclePlace(
+      id: (json['id'] as String?) ?? '',
+      name: (json['name'] as String?) ?? 'Place',
+      lat: (json['lat'] as num).toDouble(),
+      lon: (json['lon'] as num).toDouble(),
+      radiusM: (json['radius_m'] as num?)?.toDouble() ?? 200.0,
+      alertOnEnter: json['alert_on_enter'] != false,
+      alertOnExit: json['alert_on_exit'] != false,
+    );
+  }
+}
+
+class CircleEventItem {
+  const CircleEventItem({
+    required this.id,
+    required this.kind,
+    required this.message,
+    required this.createdAt,
+    this.placeName,
+    this.lat,
+    this.lon,
+  });
+
+  final String id;
+  final String kind;
+  final String message;
+  final String createdAt;
+  final String? placeName;
+  final double? lat;
+  final double? lon;
+
+  factory CircleEventItem.fromJson(Map<String, dynamic> json) {
+    return CircleEventItem(
+      id: (json['id'] as String?) ?? '',
+      kind: (json['kind'] as String?) ?? 'checkin',
+      message: (json['message'] as String?) ?? '',
+      createdAt: (json['created_at'] as String?) ?? '',
+      placeName: json['place_name'] as String?,
+      lat: (json['lat'] as num?)?.toDouble(),
+      lon: (json['lon'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class BreadcrumbPoint {
+  const BreadcrumbPoint({
+    required this.lat,
+    required this.lon,
+    required this.ts,
+    this.batteryPct,
+    this.zone,
+  });
+
+  final double lat;
+  final double lon;
+  final String ts;
+  final double? batteryPct;
+  final String? zone;
+
+  factory BreadcrumbPoint.fromJson(Map<String, dynamic> json) {
+    return BreadcrumbPoint(
+      lat: (json['lat'] as num).toDouble(),
+      lon: (json['lon'] as num).toDouble(),
+      ts: (json['ts'] as String?) ?? '',
+      batteryPct: (json['battery_pct'] as num?)?.toDouble(),
+      zone: json['zone'] as String?,
+    );
+  }
+}
+
+class CircleDetail {
+  const CircleDetail({
+    required this.id,
+    required this.name,
+    required this.inviteCode,
+    required this.clientGroup,
+    required this.planTier,
+    required this.planTitle,
+    required this.historyHours,
+    required this.memberCount,
+    required this.maxMembers,
+    required this.seatsRemaining,
+    required this.isPayer,
+    required this.myMemberId,
+    required this.mySharingEnabled,
+    required this.members,
+    required this.places,
+    required this.recentEvents,
+    this.myNodeId,
+  });
+
+  final String id;
+  final String name;
+  final String inviteCode;
+  final String clientGroup;
+  final String planTier;
+  final String planTitle;
+  final int historyHours;
+  final int memberCount;
+  final int maxMembers;
+  final int seatsRemaining;
+  final bool isPayer;
+  final String myMemberId;
+  final String? myNodeId;
+  final bool mySharingEnabled;
+  final List<CircleMember> members;
+  final List<CirclePlace> places;
+  final List<CircleEventItem> recentEvents;
+
+  String get formattedInviteCode => inviteCode.length == 6
+      ? '${inviteCode.substring(0, 3)} · ${inviteCode.substring(3)}'
+      : inviteCode;
+
+  factory CircleDetail.fromJson(Map<String, dynamic> json) {
+    final plan = json['plan'] as Map<String, dynamic>? ?? const {};
+    final rawMembers = json['members'] as List<dynamic>? ?? const [];
+    final rawPlaces = json['places'] as List<dynamic>? ?? const [];
+    final rawEvents = json['recent_events'] as List<dynamic>? ?? const [];
+    return CircleDetail(
+      id: (json['id'] as String?) ?? '',
+      name: (json['name'] as String?) ?? 'Family Circle',
+      inviteCode: (json['invite_code'] as String?) ?? '',
+      clientGroup: (json['client_group'] as String?) ?? 'family',
+      planTier: (plan['tier'] as String?) ?? 'free',
+      planTitle: (plan['title'] as String?) ?? 'Starter Preview',
+      historyHours: (plan['history_hours'] as num?)?.toInt() ?? 24,
+      memberCount: (json['member_count'] as num?)?.toInt() ?? rawMembers.length,
+      maxMembers: (json['max_members'] as num?)?.toInt() ?? 2,
+      seatsRemaining: (json['seats_remaining'] as num?)?.toInt() ?? 0,
+      isPayer: json['is_payer'] == true,
+      myMemberId: (json['my_member_id'] as String?) ?? '',
+      myNodeId: json['my_node_id'] as String?,
+      mySharingEnabled: json['my_sharing_enabled'] != false,
+      members: rawMembers
+          .whereType<Map<String, dynamic>>()
+          .map(CircleMember.fromJson)
+          .toList(),
+      places: rawPlaces
+          .whereType<Map<String, dynamic>>()
+          .map(CirclePlace.fromJson)
+          .toList(),
+      recentEvents: rawEvents
+          .whereType<Map<String, dynamic>>()
+          .map(CircleEventItem.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class CirclePlanSpec {
+  const CirclePlanSpec({
+    required this.tier,
+    required this.title,
+    required this.maxMembers,
+    required this.monthlyPriceUsd,
+    required this.yearlyPriceUsd,
+    required this.monthlySku,
+    required this.yearlySku,
+    required this.summary,
+    required this.highlights,
+  });
+
+  final String tier;
+  final String title;
+  final int maxMembers;
+  final double monthlyPriceUsd;
+  final double yearlyPriceUsd;
+  final String monthlySku;
+  final String yearlySku;
+  final String summary;
+  final List<String> highlights;
+}
+
+const List<CirclePlanSpec> kCirclePlans = [
+  CirclePlanSpec(
+    tier: 'family_circle',
+    title: 'Family Circle',
+    maxMembers: 6,
+    monthlyPriceUsd: 4.99,
+    yearlyPriceUsd: 49.0,
+    monthlySku: 'openmeerkat_family_circle_monthly',
+    yearlySku: 'openmeerkat_family_circle_yearly',
+    summary: 'Up to 6 people · 1 person pays, 5 join free',
+    highlights: [
+      'Up to 6 people with 6-char invite code',
+      'Unlimited Places geofencing & alerts',
+      '7-day GPS breadcrumbs & screen-off check-ins',
+    ],
+  ),
+  CirclePlanSpec(
+    tier: 'extended_circle',
+    title: 'Extended Circle',
+    maxMembers: 15,
+    monthlyPriceUsd: 8.99,
+    yearlyPriceUsd: 89.0,
+    monthlySku: 'openmeerkat_extended_circle_monthly',
+    yearlySku: 'openmeerkat_extended_circle_yearly',
+    summary: 'Up to 15 people · 1 person pays, 14 join free',
+    highlights: [
+      'Up to 15 people across up to 5 circles',
+      'Unlimited Places geofencing & SOS alerts',
+      '30-day extended GPS breadcrumb history',
+    ],
+  ),
+];
+
+class InvitePreviewInfo {
+  const InvitePreviewInfo({
+    required this.inviteCode,
+    required this.circleName,
+    required this.organizerName,
+    required this.memberCount,
+    required this.maxMembers,
+    required this.isFull,
+  });
+
+  final String inviteCode;
+  final String circleName;
+  final String organizerName;
+  final int memberCount;
+  final int maxMembers;
+  final bool isFull;
+
+  factory InvitePreviewInfo.fromJson(Map<String, dynamic> json) {
+    return InvitePreviewInfo(
+      inviteCode: (json['invite_code'] as String?) ?? '',
+      circleName: (json['circle_name'] as String?) ?? '',
+      organizerName: (json['organizer_name'] as String?) ?? '',
+      memberCount: (json['member_count'] as num?)?.toInt() ?? 0,
+      maxMembers: (json['max_members'] as num?)?.toInt() ?? 6,
+      isFull: json['is_full'] == true,
+    );
+  }
+}

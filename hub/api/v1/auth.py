@@ -280,6 +280,8 @@ class ClerkExchangeRequest(BaseModel):
 class MobileAuthStartRequest(BaseModel):
     device_name: str | None = Field(default=None, max_length=120)
     platform: str | None = Field(default=None, max_length=40)
+    app: str | None = Field(default=None, max_length=32)
+    callback_scheme: str | None = Field(default=None, max_length=32)
 
 
 class MobileAuthCompleteRequest(BaseModel):
@@ -582,6 +584,22 @@ async def exchange_clerk_session(
     )
 
 
+_ALLOWED_MOBILE_CALLBACK_SCHEMES = {"meerkat42", "meerkatcircle"}
+
+
+def _resolve_mobile_auth_target(body: MobileAuthStartRequest | None) -> tuple[str, str]:
+    app_name = (body.app if body and body.app else "meerkat").strip().lower()
+    raw_scheme = (body.callback_scheme if body and body.callback_scheme else "").strip().lower()
+    if raw_scheme in _ALLOWED_MOBILE_CALLBACK_SCHEMES:
+        scheme = raw_scheme
+    elif app_name == "circle":
+        scheme = "meerkatcircle"
+    else:
+        scheme = "meerkat42"
+    normalized_app = "circle" if (app_name == "circle" or scheme == "meerkatcircle") else "meerkat"
+    return normalized_app, scheme
+
+
 @router.post("/auth/mobile/start")
 async def start_mobile_browser_auth(
     request: Request,
@@ -600,6 +618,7 @@ async def start_mobile_browser_auth(
     state = secrets.token_urlsafe(24)
     poll_token = secrets.token_urlsafe(32)
     poll_hash = hashlib.sha256(poll_token.encode("utf-8")).hexdigest()
+    app_name, callback_scheme = _resolve_mobile_auth_target(body)
 
     await _mobile_auth_store_put(
         state,
@@ -608,17 +627,25 @@ async def start_mobile_browser_auth(
             "poll_token_hash": poll_hash,
             "device_name": (body.device_name if body else None) or "",
             "platform": (body.platform if body else None) or "",
+            "app": app_name,
+            "callback_scheme": callback_scheme,
         },
         _MOBILE_AUTH_TTL_PENDING,
         settings,
     )
 
-    base = (settings.cloud_primary_url or str(request.base_url)).rstrip("/")
+    base = (
+        (settings.circle_app_url if app_name == "circle" and settings.circle_app_url else "")
+        or settings.cloud_primary_url
+        or str(request.base_url)
+    ).rstrip("/")
+    app_qs = "&app=circle" if app_name == "circle" else ""
     return {
         "state": state,
         "poll_token": poll_token,
-        "auth_url": f"{base}/auth/mobile?state={state}",
-        "callback_scheme": "meerkat42",
+        "auth_url": f"{base}/auth/mobile?state={state}{app_qs}",
+        "callback_scheme": callback_scheme,
+        "app": app_name,
         "expires_in_seconds": _MOBILE_AUTH_TTL_PENDING,
     }
 
@@ -654,6 +681,9 @@ async def complete_mobile_browser_auth(
         raise HTTPException(status_code=401, detail="Missing Clerk session token.")
 
     platform = str(pending.get("platform") or "mobile").strip().lower()[:24] or "mobile"
+    callback_scheme = str(pending.get("callback_scheme") or "meerkat42").strip().lower()
+    if callback_scheme not in _ALLOWED_MOBILE_CALLBACK_SCHEMES:
+        callback_scheme = "meerkat42"
     exchanged = await _exchange_clerk_jwt_for_session(
         raw_jwt=raw_jwt,
         session=session,
@@ -670,6 +700,7 @@ async def complete_mobile_browser_auth(
             "email": exchanged["email"],
             "display_name": exchanged["display_name"],
             "tenant": exchanged["tenant"],
+            "callback_scheme": callback_scheme,
         },
         _MOBILE_AUTH_TTL_COMPLETED,
         settings,
@@ -680,7 +711,7 @@ async def complete_mobile_browser_auth(
         "email": exchanged["email"],
         "display_name": exchanged["display_name"],
         "tenant": exchanged["tenant"],
-        "redirect_url": f"meerkat42://auth?state={body.state}",
+        "redirect_url": f"{callback_scheme}://auth?state={body.state}",
     }
 
 
