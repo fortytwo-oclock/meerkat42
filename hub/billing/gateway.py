@@ -67,6 +67,8 @@ class StripeGateway:
         success_url: str,
         cancel_url: str,
         idempotency_key: str,
+        allow_promotion_codes: bool = True,
+        trial_period_days: int = 0,
     ) -> dict[str, Any]:
         data = {
             "mode": "subscription",
@@ -77,7 +79,13 @@ class StripeGateway:
             "line_items[0][quantity]": "1",
             "subscription_data[metadata][tenant_slug]": tenant_slug,
             "subscription_data[metadata][customer_name]": customer_name,
+            # Allows 100%-off Friends & Family coupons to complete without requiring a card.
+            "payment_method_collection": "if_required",
         }
+        if allow_promotion_codes:
+            data["allow_promotion_codes"] = "true"
+        if trial_period_days > 0:
+            data["subscription_data[trial_period_days]"] = str(trial_period_days)
         if customer_email:
             data["subscription_data[metadata][customer_email]"] = customer_email
         if stripe_customer_id:

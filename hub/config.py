@@ -96,6 +96,8 @@ class Settings(BaseSettings):
     # {"prod_enterprise":{"tier":"enterprise","max_nodes":100,
     #  "features":["*"]}}
     stripe_product_plans_json: str = "{}"
+    stripe_trial_days: int = 14
+    stripe_allow_promotion_codes: bool = True
     billing_success_url: str = "http://localhost:3000/settings?checkout=success"
     billing_cancel_url: str = "http://localhost:3000/settings?checkout=canceled"
     billing_portal_return_url: str = "http://localhost:3000/settings"

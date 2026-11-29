@@ -270,6 +270,7 @@ async def create_checkout(
             if exc.status_code not in {400, 404}:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    trial_days = max(0, int(settings.stripe_trial_days or 0)) if subscription is None else 0
     try:
         stripe_session = await stripe.create_checkout_session(
             price_id=target_price_id,
@@ -281,6 +282,8 @@ async def create_checkout(
             success_url=_redirect_url(settings.billing_success_url),
             cancel_url=_redirect_url(settings.billing_cancel_url),
             idempotency_key=idem,
+            allow_promotion_codes=bool(settings.stripe_allow_promotion_codes),
+            trial_period_days=trial_days,
         )
     except StripeAPIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
