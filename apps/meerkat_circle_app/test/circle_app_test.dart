@@ -67,14 +67,11 @@ void main() {
     expect(detail.places.first.name, 'Home');
   });
 
-  testWidgets('MeerkatCircleApp renders Clerk sign-in welcome screen', (tester) async {
+  testWidgets('MeerkatCircleApp renders clean welcome screen without jargon', (tester) async {
     await tester.pumpWidget(const MeerkatCircleApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Meerkat Circle'), findsOneWidget);
-    expect(
-      find.text('Continue with OpenMeerkat Account (Clerk)'),
-      findsOneWidget,
-    );
+    expect(find.text('Sign In or Create Free Account'), findsOneWidget);
   });
 }

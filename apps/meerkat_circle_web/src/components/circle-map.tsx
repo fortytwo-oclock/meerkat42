@@ -277,11 +277,18 @@ export function CircleMap({
         </div>
       `;
 
+      const friendlyStatus =
+        m.status === "ONLINE"
+          ? "Live"
+          : m.status === "STALE"
+            ? "Recent"
+            : "Waiting";
+
       const popupHtml = `
         <div style="min-width:190px;font-family:Inter,system-ui,sans-serif;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
             <strong style="font-size:13px;color:#f8fafc;">${escapeHtml(m.display_name)}</strong>
-            <span style="font-size:10px;font-weight:700;color:${dotColor};">${escapeHtml(m.status)}</span>
+            <span style="font-size:11px;font-weight:700;color:${dotColor};">${escapeHtml(friendlyStatus)}</span>
           </div>
           ${
             m.location.zone
@@ -519,40 +526,40 @@ export function CircleMap({
     <div className="relative h-full w-full overflow-hidden bg-[#090e1a]">
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Floating OpenFreeMap style toggle (Liberty Daylight / Fiord Dark) */}
+      {/* Floating OpenFreeMap style toggle (Day Map / Night Map) */}
       <div className="pointer-events-auto absolute right-4 top-4 z-10 flex items-center gap-1 rounded-full border border-slate-700/80 bg-[#0d1321]/90 p-1 shadow-xl backdrop-blur">
         <button
           type="button"
           onClick={() => setMapStyle("liberty")}
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
             mapStyle === "liberty"
               ? "bg-emerald-500 text-slate-950 shadow"
               : "text-slate-300 hover:text-white"
           }`}
-          title="OpenFreeMap Liberty (Daylight Street)"
+          title="Daylight Street Map"
         >
           <Sun className="h-3.5 w-3.5" />
-          Liberty
+          Day Map
         </button>
         <button
           type="button"
           onClick={() => setMapStyle("fiord")}
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
+          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
             mapStyle === "fiord"
               ? "bg-emerald-500 text-slate-950 shadow"
               : "text-slate-300 hover:text-white"
           }`}
-          title="OpenFreeMap Fiord (Dark)"
+          title="Dark Night Map"
         >
           <Moon className="h-3.5 w-3.5" />
-          Fiord
+          Night Map
         </button>
       </div>
 
       {/* Picking Place banner */}
       {pickingPlace && (
-        <div className="pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full border border-sky-400/50 bg-sky-950/90 px-4 py-2 text-xs font-medium text-sky-100 shadow-xl backdrop-blur">
-          Tap anywhere on the map to drop your Place geofence pin
+        <div className="pointer-events-none absolute left-1/2 top-4 z-10 -translate-x-1/2 rounded-full border border-sky-400/50 bg-sky-950/90 px-4 py-2 text-xs font-semibold text-sky-100 shadow-xl backdrop-blur">
+          Tap anywhere on the map to choose this Place
         </div>
       )}
     </div>

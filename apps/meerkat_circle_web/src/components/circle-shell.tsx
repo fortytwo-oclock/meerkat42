@@ -589,9 +589,9 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
             </h1>
 
             <p className="text-base leading-relaxed text-slate-300">
-              See your loved ones live on unlimited OpenFreeMap street &amp; dark vector maps,
-              get instant arrival &amp; departure alerts at Home or School, and replay GPS
-              breadcrumb trails — powered by your existing OpenMeerkat account.
+              See where your family and close friends are on clean day &amp; night street maps,
+              get instant arrival &amp; departure alerts at Home or School, and view daily routes —
+              completely private and ad-free.
             </p>
 
             {joinPreview && (
@@ -616,7 +616,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                   <span className="ml-2 text-xs font-normal text-slate-400">or $49/yr</span>
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Up to <strong>6 people</strong> · 1 payer + 5 free invites · Unlimited Places · 7-day trails
+                  Up to <strong>6 people</strong> · Only 1 person pays, 5 join free · Unlimited Places · 7-day routes
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-800 bg-[#0d1321] p-4">
@@ -626,13 +626,13 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                   <span className="ml-2 text-xs font-normal text-slate-400">or $89/yr</span>
                 </p>
                 <p className="mt-1 text-xs text-slate-400">
-                  Up to <strong>15 people</strong> · 1 payer + 14 free invites · 5 circles · 30-day trails
+                  Up to <strong>15 people</strong> · Only 1 person pays, 14 join free · 5 circles · 30-day routes
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Auth Card: Shares Live Clerk Production + Hub Email/Password fallback */}
+          {/* Auth Card: Shares Live Clerk Production + Email/Password fallback */}
           <div className="lg:col-span-6">
             <div className="rounded-2xl border border-slate-800 bg-[#0d1321] p-6 shadow-2xl">
               <div className="mb-4 flex items-center justify-between">
@@ -641,9 +641,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                     {authMode === "signin" ? "Sign in to Meerkat Circle" : "Create your free account"}
                   </h2>
                   <p className="text-xs text-slate-400">
-                    {isClerkEnabled
-                      ? "Uses your OpenMeerkat account (clerk.openmeerkat.com)"
-                      : "Sign in or register directly with your OpenMeerkat Hub"}
+                    Sign in with Apple, Google, or your email address
                   </p>
                 </div>
                 <div className="inline-flex rounded-lg border border-slate-700 bg-[#070b14] p-0.5 text-xs">
@@ -983,46 +981,53 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
           </div>
         </div>
 
-        {/* Quick Action Strip: Check In, Ghost Mode, SOS */}
+        {/* Quick Action Strip: I'm Here, Sharing ON/OFF, SOS */}
         {activeCircle && (
-          <div className="grid grid-cols-3 gap-2 border-b border-slate-800/80 bg-[#080d18] px-4 py-2.5">
-            <button
-              type="button"
-              disabled={checkinBusy}
-              onClick={() => void handleCheckinNow("checkin")}
-              className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-2.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
-            >
-              <Navigation className="h-3.5 w-3.5" />
-              {checkinBusy ? "Locating…" : "Check In"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleToggleSharing()}
-              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
-                activeCircle.my_sharing_enabled
-                  ? "border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
-                  : "border-amber-500/50 bg-amber-500/15 text-amber-300"
-              }`}
-            >
-              {activeCircle.my_sharing_enabled ? (
-                <>
-                  <Eye className="h-3.5 w-3.5 text-emerald-400" /> Live
-                </>
-              ) : (
-                <>
-                  <EyeOff className="h-3.5 w-3.5" /> Paused
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              disabled={checkinBusy}
-              onClick={() => void handleCheckinNow("sos")}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-60"
-            >
-              <AlertTriangle className="h-3.5 w-3.5" />
-              SOS
-            </button>
+          <div className="space-y-1.5 border-b border-slate-800/80 bg-[#080d18] px-4 py-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={checkinBusy}
+                onClick={() => void handleCheckinNow("checkin")}
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-2.5 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
+              >
+                <Navigation className="h-3.5 w-3.5" />
+                {checkinBusy ? "Updating…" : "I'm Here"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleSharing()}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-xs font-semibold transition ${
+                  activeCircle.my_sharing_enabled
+                    ? "border-slate-700 bg-slate-900 text-emerald-300 hover:bg-slate-800"
+                    : "border-amber-500/50 bg-amber-500/15 text-amber-300"
+                }`}
+              >
+                {activeCircle.my_sharing_enabled ? (
+                  <>
+                    <Eye className="h-3.5 w-3.5 text-emerald-400" /> Sharing: ON
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5" /> Sharing: OFF
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={checkinBusy}
+                onClick={() => void handleCheckinNow("sos")}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-2.5 py-2.5 text-xs font-bold text-red-300 transition hover:bg-red-500/20 disabled:opacity-60"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" />
+                SOS
+              </button>
+            </div>
+            {!activeCircle.my_sharing_enabled && (
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200">
+                Your location is paused. Click <strong>Sharing: OFF</strong> anytime to turn it back on.
+              </p>
+            )}
           </div>
         )}
 
@@ -1044,13 +1049,13 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
           </div>
         )}
 
-        {/* Active Trail Pill */}
+        {/* Active Route Pill */}
         {activeTrail && activeCircle && (
           <div className="mx-4 mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-100">
             <div className="flex items-center gap-2 truncate">
               <Route className="h-3.5 w-3.5 shrink-0 text-sky-400" />
               <span className="truncate font-medium">
-                {activeTrail.displayName} · {activeTrail.points.length} pts
+                {activeTrail.displayName}&apos;s Route · {activeTrail.points.length} stops
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -1086,11 +1091,11 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
           </div>
         )}
 
-        {/* Tabs: People | Places | Activity */}
+        {/* Tabs: Family | Places | Activity */}
         <div className="grid grid-cols-3 gap-1 border-b border-slate-800 px-4 pt-3">
           {(
             [
-              ["people", "People", Users],
+              ["people", "Family", Users],
               ["places", "Places", Home],
               ["activity", "Activity", Bell],
             ] as const
@@ -1181,12 +1186,12 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                           </div>
                           <p className="mt-0.5 truncate text-xs text-slate-400">
                             {!m.sharing_enabled
-                              ? "Location paused (Ghost mode)"
+                              ? "Location paused right now"
                               : m.location?.zone
                                 ? `At ${m.location.zone} · ${relativeTime(m.location.updated_at || m.last_seen)}`
                                 : m.location
-                                  ? `${mph ? `Moving ${mph} · ` : ""}${relativeTime(m.location.updated_at || m.last_seen)}`
-                                  : "Waiting for first check-in"}
+                                  ? `${mph ? `Driving ${mph} · ` : ""}${relativeTime(m.location.updated_at || m.last_seen)}`
+                                  : "Waiting for first location update"}
                           </p>
                         </div>
                       </button>
@@ -1222,18 +1227,18 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                                 seq: Date.now(),
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+                            className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
                           >
-                            <Crosshair className="h-3 w-3 text-emerald-400" /> Locate
+                            <Crosshair className="h-3.5 w-3.5 text-emerald-400" /> Show on Map
                           </button>
                         )}
                         <button
                           type="button"
                           disabled={trailLoading || !m.sharing_enabled}
                           onClick={() => void handleLoadTrail(m)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
                         >
-                          <Route className="h-3 w-3 text-sky-400" /> Trail
+                          <Route className="h-3.5 w-3.5 text-sky-400" /> Route
                         </button>
                       </div>
 
@@ -1241,7 +1246,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                         <button
                           type="button"
                           onClick={() => void handleRemoveOrLeave(m)}
-                          className="rounded-lg px-2 py-1 text-[11px] text-slate-400 hover:bg-red-500/10 hover:text-red-300"
+                          className="rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-red-500/10 hover:text-red-300"
                         >
                           {isSelf ? "Leave" : "Remove"}
                         </button>
@@ -1255,12 +1260,11 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
               <button
                 type="button"
                 onClick={() => setShowInviteModal(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 px-4 py-3 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/15"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 px-4 py-3.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/15"
               >
                 <UserPlus className="h-4 w-4" />
-                Invite with 6-Char Code ({activeCircle.invite_code}) ·{" "}
-                {activeCircle.seats_remaining} free seat
-                {activeCircle.seats_remaining === 1 ? "" : "s"} left
+                Invite Family Free · Code {activeCircle.invite_code} ({activeCircle.seats_remaining}{" "}
+                seat{activeCircle.seats_remaining === 1 ? "" : "s"} left)
               </button>
             </div>
           )}
@@ -1269,7 +1273,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
             <div className="space-y-3">
               {activeCircle.places.length === 0 ? (
                 <div className="rounded-xl border border-slate-800 bg-[#101727] p-4 text-center text-xs text-slate-400">
-                  No Places yet. Drop a pin for Home, School, or Work to get arrival &amp; departure alerts.
+                  No Saved Places yet. Add Home, School, or Work to get automatic arrival &amp; departure alerts.
                 </div>
               ) : (
                 activeCircle.places.map((p) => (
@@ -1290,7 +1294,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-white">{p.name}</p>
                         <p className="text-[11px] text-slate-400">
-                          {Math.round(p.radius_m)}m radius ·{" "}
+                          ~{Math.round(p.radius_m * 3.28084)} ft zone ·{" "}
                           {[
                             p.alert_on_enter ? "Arrive" : null,
                             p.alert_on_exit ? "Leave" : null,
@@ -1314,27 +1318,19 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                 ))
               )}
 
-              {/* Create Place form for Organizer */}
+              {/* Create Place form for Organizer (zero lat/lon typing required!) */}
               {activeCircle.is_payer && (
                 <form
                   onSubmit={handleSavePlace}
-                  className="space-y-3 rounded-xl border border-slate-800 bg-[#0d1321] p-3.5"
+                  className="space-y-3 rounded-xl border border-slate-800 bg-[#0d1321] p-4"
                 >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                      Add a Place Geofence
+                  <div>
+                    <h3 className="text-xs font-bold text-white">
+                      Save a Place (Arrive &amp; Leave Alerts)
                     </h3>
-                    <button
-                      type="button"
-                      onClick={() => setPickingPlace((v) => !v)}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                        pickingPlace
-                          ? "bg-sky-500 text-slate-950"
-                          : "border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
-                      }`}
-                    >
-                      {pickingPlace ? "Click map now…" : "Pick on Map"}
-                    </button>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Pick a name, then tap the map or use your current location.
+                    </p>
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
@@ -1343,7 +1339,11 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                         key={preset}
                         type="button"
                         onClick={() => setPlaceName(preset)}
-                        className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-[11px] text-slate-300 hover:border-emerald-500/50 hover:text-white"
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                          placeName === preset
+                            ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
+                            : "border-slate-700 bg-slate-900 text-slate-300 hover:border-emerald-500/50 hover:text-white"
+                        }`}
                       >
                         {preset}
                       </button>
@@ -1355,45 +1355,80 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                     required
                     value={placeName}
                     onChange={(e) => setPlaceName(e.target.value)}
-                    placeholder="Place name (e.g. Home, School)"
+                    placeholder="Place name (e.g. Home, School, Work)"
                     className="w-full rounded-lg border border-slate-700 bg-[#070b14] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
                   />
 
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="number"
-                      step="any"
-                      required
-                      value={placeLat}
-                      onChange={(e) => setPlaceLat(e.target.value)}
-                      placeholder="Latitude"
-                      className="rounded-lg border border-slate-700 bg-[#070b14] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-                    />
-                    <input
-                      type="number"
-                      step="any"
-                      required
-                      value={placeLon}
-                      onChange={(e) => setPlaceLon(e.target.value)}
-                      placeholder="Longitude"
-                      className="rounded-lg border border-slate-700 bg-[#070b14] px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setPickingPlace((v) => !v)}
+                      className={`rounded-lg px-2.5 py-2 text-xs font-semibold ${
+                        pickingPlace
+                          ? "bg-sky-500 text-slate-950"
+                          : "border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
+                      }`}
+                    >
+                      {pickingPlace ? "Tap Map Now…" : "Tap on Map"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!navigator.geolocation) {
+                          setNotice({ tone: "err", text: "Location is unavailable in this browser." });
+                          return;
+                        }
+                        navigator.geolocation.getCurrentPosition(
+                          (pos) => {
+                            setPlaceLat(pos.coords.latitude.toFixed(6));
+                            setPlaceLon(pos.coords.longitude.toFixed(6));
+                            setFocusTarget({
+                              lat: pos.coords.latitude,
+                              lon: pos.coords.longitude,
+                              zoom: 15,
+                              seq: Date.now(),
+                            });
+                            setNotice({ tone: "ok", text: "Using your current location! Click Save Place." });
+                          },
+                          () => setNotice({ tone: "err", text: "Could not read your current location." }),
+                        );
+                      }}
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                    >
+                      Use My Spot
+                    </button>
                   </div>
 
+                  {placeLat && placeLon && (
+                    <p className="text-[11px] text-emerald-300">
+                      ✓ Pin dropped on map — ready to save
+                    </p>
+                  )}
+
                   <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>Geofence Radius</span>
-                      <span className="font-semibold text-emerald-400">{placeRadius}m</span>
+                    <p className="mb-1.5 text-[11px] text-slate-400">Area Size</p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          [100, "Home (~330 ft)"],
+                          [200, "School (~650 ft)"],
+                          [500, "Campus (~1600 ft)"],
+                        ] as const
+                      ).map(([meters, label]) => (
+                        <button
+                          key={meters}
+                          type="button"
+                          onClick={() => setPlaceRadius(meters)}
+                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium ${
+                            placeRadius === meters
+                              ? "border-emerald-400 bg-emerald-500/20 text-emerald-200"
+                              : "border-slate-700 bg-[#070b14] text-slate-300"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
-                    <input
-                      type="range"
-                      min={50}
-                      max={2000}
-                      step={25}
-                      value={placeRadius}
-                      onChange={(e) => setPlaceRadius(Number(e.target.value))}
-                      className="mt-1 w-full accent-emerald-500"
-                    />
                   </div>
 
                   <div className="flex items-center gap-4 text-xs text-slate-300">
@@ -1404,7 +1439,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                         onChange={(e) => setAlertEnter(e.target.checked)}
                         className="accent-emerald-500"
                       />
-                      Arrival alert
+                      Alert on arrival
                     </label>
                     <label className="flex items-center gap-1.5">
                       <input
@@ -1413,16 +1448,16 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                         onChange={(e) => setAlertExit(e.target.checked)}
                         className="accent-emerald-500"
                       />
-                      Departure alert
+                      Alert on departure
                     </label>
                   </div>
 
                   <button
                     type="submit"
                     disabled={placeBusy}
-                    className="w-full rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
+                    className="w-full rounded-xl bg-emerald-500 px-3 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
                   >
-                    {placeBusy ? "Saving…" : "Save Place Geofence"}
+                    {placeBusy ? "Saving…" : "Save Place"}
                   </button>
                 </form>
               )}

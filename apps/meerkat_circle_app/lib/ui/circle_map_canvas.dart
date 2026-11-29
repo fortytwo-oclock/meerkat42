@@ -98,9 +98,9 @@ class CircleMapCanvas extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        isDark ? 'OpenFreeMap · Fiord' : 'OpenFreeMap · Liberty',
+                        isDark ? 'Night Map' : 'Day Map',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: isDark ? Colors.white : const Color(0xFF0F172A),
                         ),

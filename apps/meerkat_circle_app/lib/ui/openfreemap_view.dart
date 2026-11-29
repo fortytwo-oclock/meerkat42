@@ -189,9 +189,9 @@ class _OpenFreeMapViewState extends State<OpenFreeMapView> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        isDark ? 'Fiord' : 'Liberty',
+                        isDark ? 'Night Map' : 'Day Map',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: isDark ? Colors.white : const Color(0xFF0F172A),
                         ),
