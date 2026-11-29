@@ -64,6 +64,12 @@ class CircleMember(Base):
     node_id: Mapped[Optional[str]] = mapped_column(String(128), default=None, index=True)
     agent_token_id: Mapped[Optional[str]] = mapped_column(String(36), default=None)
     sharing_enabled: Mapped[bool] = mapped_column(default=True)
+    teen_driver_enabled: Mapped[bool] = mapped_column(default=False)
+    max_speed_mph: Mapped[Optional[float]] = mapped_column(Float, default=70.0)
+    speed_over_limit_mph: Mapped[float] = mapped_column(Float, default=10.0)
+    curfew_enabled: Mapped[bool] = mapped_column(default=False)
+    curfew_start: Mapped[Optional[str]] = mapped_column(String(5), default="23:00")
+    curfew_end: Mapped[Optional[str]] = mapped_column(String(5), default="05:00")
     joined_at: Mapped[datetime] = created_at_col()
     last_checkin_at: Mapped[Optional[datetime]] = mapped_column(TZDateTime, default=None)
 

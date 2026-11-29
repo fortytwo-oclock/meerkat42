@@ -90,6 +90,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
   bool _showAdvancedAuth = false;
   bool _passwordSignUp = false;
   double _newPlaceRadiusM = 200.0;
+  double? _newPlaceMaxSpeedMph;
   String _peopleQuery = '';
   String? _statusMessage;
 
@@ -391,10 +392,35 @@ class _CircleAppShellState extends State<CircleAppShell> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        member.displayName,
-                        style: const TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold),
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            member.displayName,
+                            style: const TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                          if (member.teenDriverEnabled)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                    color: Colors.amber.withValues(alpha: 0.55)),
+                              ),
+                              child: const Text(
+                                'Teen Driver',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.amber,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -456,8 +482,357 @@ class _CircleAppShellState extends State<CircleAppShell> {
                 ),
               ],
             ),
+            if (circle.isPayer || member.teenDriverEnabled) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_showDriverSafetySheet(circle, member));
+                },
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  foregroundColor: member.teenDriverEnabled
+                      ? Colors.amber
+                      : const Color(0xFF34D399),
+                ),
+                icon: const Icon(Icons.speed, size: 19),
+                label: Text(
+                  member.teenDriverEnabled
+                      ? 'Teen Driver Safety & Speed Report'
+                      : 'Set Up Teen Driver Safety',
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Future<void> _showDriverSafetySheet(
+    CircleDetail circle,
+    CircleMember member,
+  ) async {
+    var enabled = member.teenDriverEnabled;
+    var maxSpeed = member.maxSpeedMph ?? 70.0;
+    var overLimit = member.speedOverLimitMph;
+    var curfewEnabled = member.curfewEnabled;
+    final curfewStart = member.curfewStart ?? '23:00';
+    final curfewEnd = member.curfewEnd ?? '05:00';
+    var saving = false;
+    var loadingSummary = true;
+    DrivingSummary? summary;
+    String? loadError;
+
+    void Function(void Function())? modalSetState;
+
+    unawaited(
+      _client
+          .getDrivingSummary(circle.id, member.id, days: 7)
+          .then((res) {
+        summary = res;
+        loadingSummary = false;
+        modalSetState?.call(() {});
+      }).catchError((Object err) {
+        loadError = '$err';
+        loadingSummary = false;
+        modalSetState?.call(() {});
+      }),
+    );
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0D1321),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          modalSetState = setModalState;
+          final score = summary?.safetyScore ?? 100;
+          final scoreColor = score >= 85
+              ? const Color(0xFF34D399)
+              : score >= 70
+                  ? Colors.amber
+                  : Colors.redAccent;
+
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                24 + MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.82,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.speed, color: Colors.amber, size: 26),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${member.displayName} — Driving Safety',
+                                  style: const TextStyle(
+                                      fontSize: 18, fontWeight: FontWeight.bold),
+                                ),
+                                const Text(
+                                  'Checks local road limits, Slow Zones, and highway caps',
+                                  style: TextStyle(
+                                      fontSize: 12, color: Colors.white60),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      if (loadingSummary)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (loadError != null)
+                        Text(
+                          loadError!,
+                          style: const TextStyle(color: Colors.amber, fontSize: 13),
+                        )
+                      else if (summary != null) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _DrivingMetricCard(
+                                label: '7-Day Score',
+                                value: '${summary!.safetyScore}/100',
+                                color: scoreColor,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _DrivingMetricCard(
+                                label: 'Top Speed',
+                                value: '${summary!.topSpeedMph.round()} mph',
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _DrivingMetricCard(
+                                label: 'Speed Alerts',
+                                value: '${summary!.speedingCount}',
+                                color: summary!.speedingCount > 0
+                                    ? Colors.amber
+                                    : const Color(0xFF34D399),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (circle.isPayer) ...[
+                        const SizedBox(height: 14),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text(
+                                    'Teen Driver Speed Alerts',
+                                    style: TextStyle(
+                                        fontSize: 15, fontWeight: FontWeight.bold),
+                                  ),
+                                  subtitle: const Text(
+                                    'Notify the Circle when speeding on roads or Slow Zones',
+                                    style: TextStyle(fontSize: 12),
+                                  ),
+                                  value: enabled,
+                                  onChanged: (v) =>
+                                      setModalState(() => enabled = v),
+                                ),
+                                if (enabled) ...[
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Highway / Max Speed Cap',
+                                    style: TextStyle(
+                                        fontSize: 12, color: Colors.white70),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      for (final cap in const [65.0, 70.0, 75.0, 80.0])
+                                        ChoiceChip(
+                                          label: Text('${cap.round()} mph'),
+                                          selected: (maxSpeed - cap).abs() < 1,
+                                          onSelected: (_) =>
+                                              setModalState(() => maxSpeed = cap),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  const Text(
+                                    'Alert When Over Road Speed Limit By',
+                                    style: TextStyle(
+                                        fontSize: 12, color: Colors.white70),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 8,
+                                    children: [
+                                      for (final buf in const [5.0, 10.0, 15.0])
+                                        ChoiceChip(
+                                          label: Text('+${buf.round()} mph'),
+                                          selected: (overLimit - buf).abs() < 1,
+                                          onSelected: (_) =>
+                                              setModalState(() => overLimit = buf),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text(
+                                      'Late-Night Driving Alert',
+                                      style: TextStyle(fontSize: 14),
+                                    ),
+                                    subtitle: Text(
+                                      'Alert if driving between $curfewStart and $curfewEnd',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    value: curfewEnabled,
+                                    onChanged: (v) =>
+                                        setModalState(() => curfewEnabled = v),
+                                  ),
+                                ],
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton(
+                                    onPressed: saving
+                                        ? null
+                                        : () async {
+                                            setModalState(() => saving = true);
+                                            try {
+                                              await _client.updateDriverSafety(
+                                                circleId: circle.id,
+                                                memberId: member.id,
+                                                teenDriverEnabled: enabled,
+                                                maxSpeedMph: maxSpeed,
+                                                speedOverLimitMph: overLimit,
+                                                curfewEnabled: curfewEnabled,
+                                                curfewStart: curfewStart,
+                                                curfewEnd: curfewEnd,
+                                              );
+                                              await _loadCircles(silent: true);
+                                              if (ctx.mounted) {
+                                                Navigator.of(ctx).pop();
+                                              }
+                                              _toast(
+                                                enabled
+                                                    ? 'Teen Driver Safety saved for ${member.displayName}.'
+                                                    : 'Teen Driver Safety turned off for ${member.displayName}.',
+                                              );
+                                            } catch (e) {
+                                              setModalState(() => saving = false);
+                                              _toast('$e');
+                                            }
+                                          },
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xFF10B981),
+                                      foregroundColor: const Color(0xFF022C22),
+                                      padding: const EdgeInsets.symmetric(vertical: 13),
+                                    ),
+                                    child: Text(
+                                      saving ? 'Saving…' : 'Save Driving Rules',
+                                      style: const TextStyle(
+                                          fontSize: 15, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (summary != null) ...[
+                        const SizedBox(height: 14),
+                        const Text(
+                          'Recent Speeding & Curfew Alerts (7 Days)',
+                          style: TextStyle(
+                              fontSize: 14, fontWeight: FontWeight.bold),
+                        ),
+                        const SizedBox(height: 6),
+                        if (summary!.incidents.isEmpty)
+                          const Card(
+                            child: Padding(
+                              padding: EdgeInsets.all(14),
+                              child: Text(
+                                'No speeding alerts in the last 7 days — great driving!',
+                                style: TextStyle(
+                                    fontSize: 13, color: Color(0xFF34D399)),
+                              ),
+                            ),
+                          )
+                        else
+                          for (final inc in summary!.incidents)
+                            Card(
+                              child: ListTile(
+                                dense: true,
+                                leading: const Icon(
+                                  Icons.warning_amber_rounded,
+                                  color: Colors.amber,
+                                ),
+                                title: Text(
+                                  inc.message,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                                subtitle: Text(
+                                  [
+                                    if (inc.roadOrZone != null &&
+                                        inc.roadOrZone!.isNotEmpty)
+                                      inc.roadOrZone!,
+                                    _relativeTime(inc.createdAt),
+                                  ].join(' · '),
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                trailing: inc.lat != null && inc.lon != null
+                                    ? const Icon(Icons.map_outlined, size: 18)
+                                    : null,
+                                onTap: inc.lat != null && inc.lon != null
+                                    ? () {
+                                        Navigator.of(ctx).pop();
+                                        setState(() {
+                                          _focusLat = inc.lat;
+                                          _focusLon = inc.lon;
+                                          _focusSeq += 1;
+                                          _tabIndex = 0;
+                                        });
+                                      }
+                                    : null,
+                              ),
+                            ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -801,10 +1176,17 @@ class _CircleAppShellState extends State<CircleAppShell> {
         lat: lat,
         lon: lon,
         radiusM: _newPlaceRadiusM,
+        maxSpeedMph: _newPlaceMaxSpeedMph,
       );
+      final savedLimit = _newPlaceMaxSpeedMph;
       _placeNameCtrl.clear();
+      setState(() => _newPlaceMaxSpeedMph = null);
       await _loadCircles(silent: true);
-      _toast('Saved "$name"! You will get alerts when family arrives or leaves.');
+      _toast(
+        savedLimit != null
+            ? 'Saved "$name" with a ${savedLimit.round()} mph Slow Zone!'
+            : 'Saved "$name"! You will get alerts when family arrives or leaves.',
+      );
     } catch (e) {
       _toast('$e');
     } finally {
@@ -1061,7 +1443,36 @@ class _CircleAppShellState extends State<CircleAppShell> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: Colors.white60),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 6),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: () => unawaited(
+                      NativeAuthBrowser.openUrl(
+                        url: 'https://circle.openmeerkat.com/privacy',
+                      ),
+                    ),
+                    child: const Text(
+                      'Privacy Policy',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF34D399)),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => unawaited(
+                      NativeAuthBrowser.openUrl(
+                        url: 'https://circle.openmeerkat.com/terms',
+                      ),
+                    ),
+                    child: const Text(
+                      'Terms of Service',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF34D399)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               TextButton(
                 onPressed: () =>
                     setState(() => _showAdvancedAuth = !_showAdvancedAuth),
@@ -1566,8 +1977,34 @@ class _CircleAppShellState extends State<CircleAppShell> {
                     style: const TextStyle(
                         color: Colors.white, fontWeight: FontWeight.bold)),
               ),
-              title: Text(m.displayName,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              title: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(m.displayName,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
+                  if (m.teenDriverEnabled)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.55)),
+                      ),
+                      child: const Text(
+                        'Teen Driver',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.amber,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               subtitle: Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
@@ -1594,6 +2031,18 @@ class _CircleAppShellState extends State<CircleAppShell> {
                         '${m.batteryPct!.round()}%',
                         style: const TextStyle(fontSize: 12),
                       ),
+                    ),
+                  if (circle.isPayer || m.teenDriverEnabled)
+                    IconButton(
+                      icon: Icon(
+                        Icons.speed,
+                        color: m.teenDriverEnabled
+                            ? Colors.amber
+                            : Colors.white60,
+                      ),
+                      tooltip: 'Driving Safety',
+                      onPressed: () =>
+                          unawaited(_showDriverSafetySheet(circle, m)),
                     ),
                   IconButton(
                     icon: const Icon(Icons.my_location, color: Color(0xFF10B981)),
@@ -1656,6 +2105,31 @@ class _CircleAppShellState extends State<CircleAppShell> {
                         setState(() => _newPlaceRadiusM = s.first),
                   ),
                   const SizedBox(height: 12),
+                  const Text(
+                    'Slow Zone Speed Limit (optional for Teen Drivers)',
+                    style: TextStyle(fontSize: 12, color: Colors.white70),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('No limit'),
+                        selected: _newPlaceMaxSpeedMph == null,
+                        onSelected: (_) =>
+                            setState(() => _newPlaceMaxSpeedMph = null),
+                      ),
+                      for (final mph in const [20.0, 25.0, 35.0])
+                        ChoiceChip(
+                          label: Text('${mph.round()} mph'),
+                          selected: _newPlaceMaxSpeedMph != null &&
+                              (_newPlaceMaxSpeedMph! - mph).abs() < 1,
+                          onSelected: (_) =>
+                              setState(() => _newPlaceMaxSpeedMph = mph),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -1704,11 +2178,23 @@ class _CircleAppShellState extends State<CircleAppShell> {
                     _tabIndex = 0;
                   });
                 },
-                leading: const Icon(Icons.home_work_outlined, color: Color(0xFF10B981)),
+                leading: Icon(
+                  p.maxSpeedMph != null
+                      ? Icons.speed
+                      : Icons.home_work_outlined,
+                  color: p.maxSpeedMph != null
+                      ? Colors.amber
+                      : const Color(0xFF10B981),
+                ),
                 title: Text(p.name,
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                 subtitle: Text(
-                  'Alerts on arrive & leave · ~${(p.radiusM * 3.28084).round()} ft zone',
+                  [
+                    'Alerts on arrive & leave',
+                    '~${(p.radiusM * 3.28084).round()} ft zone',
+                    if (p.maxSpeedMph != null)
+                      'Slow Zone ${p.maxSpeedMph!.round()} mph',
+                  ].join(' · '),
                   style: const TextStyle(fontSize: 12),
                 ),
                 trailing: circle.isPayer
@@ -1814,11 +2300,17 @@ class _CircleAppShellState extends State<CircleAppShell> {
                           Icon(
                             ev.kind == 'sos'
                                 ? Icons.warning_amber
-                                : Icons.notifications_active_outlined,
+                                : (ev.kind == 'speeding' ||
+                                        ev.kind == 'curfew_driving')
+                                    ? Icons.speed
+                                    : Icons.notifications_active_outlined,
                             size: 18,
                             color: ev.kind == 'sos'
                                 ? Colors.redAccent
-                                : const Color(0xFF34D399),
+                                : (ev.kind == 'speeding' ||
+                                        ev.kind == 'curfew_driving')
+                                    ? Colors.amber
+                                    : const Color(0xFF34D399),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -1904,6 +2396,44 @@ class _CircleAppShellState extends State<CircleAppShell> {
             ),
         ],
         const SizedBox(height: 14),
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.privacy_tip_outlined,
+                    color: Color(0xFF34D399)),
+                title: const Text('Privacy Policy'),
+                subtitle: const Text(
+                  'We never track you without consent or share your location outside your Circle',
+                  style: TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => unawaited(
+                  NativeAuthBrowser.openUrl(
+                    url: 'https://circle.openmeerkat.com/privacy',
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.description_outlined,
+                    color: Color(0xFF34D399)),
+                title: const Text('Terms of Service'),
+                subtitle: const Text(
+                  'Consent rules, 1-payer plans, and safety notices',
+                  style: TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.open_in_new, size: 18),
+                onTap: () => unawaited(
+                  NativeAuthBrowser.openUrl(
+                    url: 'https://circle.openmeerkat.com/terms',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: _signOut,
           style: OutlinedButton.styleFrom(
@@ -1937,6 +2467,47 @@ class _TrustRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DrivingMetricCard extends StatelessWidget {
+  const _DrivingMetricCard({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF111827),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF1E293B)),
+      ),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: Colors.white60),
+          ),
+        ],
+      ),
     );
   }
 }

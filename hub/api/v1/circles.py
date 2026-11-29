@@ -434,6 +434,12 @@ def _serialize_member(member: CircleMember, node: Node | None) -> dict[str, Any]
         "role": member.role,
         "is_payer": member.role == "owner",
         "sharing_enabled": member.sharing_enabled,
+        "teen_driver_enabled": bool(member.teen_driver_enabled),
+        "max_speed_mph": member.max_speed_mph,
+        "speed_over_limit_mph": float(member.speed_over_limit_mph or 10.0),
+        "curfew_enabled": bool(member.curfew_enabled),
+        "curfew_start": member.curfew_start,
+        "curfew_end": member.curfew_end,
         "node_id": member.node_id,
         "platform": platform,
         "status": status_val,
@@ -525,6 +531,7 @@ async def _serialize_circle_detail(
                 "radius_m": z.radius_m,
                 "alert_on_enter": z.alert_on_enter,
                 "alert_on_exit": z.alert_on_exit,
+                "max_speed_mph": z.max_speed_mph,
                 "severity": z.severity,
                 "enabled": z.enabled,
             }
@@ -581,6 +588,15 @@ class UpdateMyMemberRequest(BaseModel):
     avatar_color: str | None = Field(default=None, max_length=16)
 
 
+class UpdateDriverSafetyRequest(BaseModel):
+    teen_driver_enabled: bool | None = None
+    max_speed_mph: float | None = Field(default=None, ge=20.0, le=100.0)
+    speed_over_limit_mph: float | None = Field(default=None, ge=0.0, le=30.0)
+    curfew_enabled: bool | None = None
+    curfew_start: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+    curfew_end: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
+
+
 class CircleCheckinRequest(BaseModel):
     lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     lon: float | None = Field(default=None, ge=-180.0, le=180.0)
@@ -601,6 +617,7 @@ class CirclePlaceCreateRequest(BaseModel):
     radius_m: float = Field(default=200.0, ge=30.0, le=25000.0)
     alert_on_enter: bool = True
     alert_on_exit: bool = True
+    max_speed_mph: float | None = Field(default=None, ge=5.0, le=85.0)
     severity: str = Field(default="INFO", max_length=16)
 
 
@@ -609,6 +626,8 @@ class CirclePlaceUpdateRequest(BaseModel):
     radius_m: float | None = Field(default=None, ge=30.0, le=25000.0)
     alert_on_enter: bool | None = None
     alert_on_exit: bool | None = None
+    max_speed_mph: float | None = Field(default=None, ge=5.0, le=85.0)
+    clear_max_speed: bool = False
     enabled: bool | None = None
 
 
@@ -1280,12 +1299,10 @@ async def circle_member_checkin(
         }
     node.last_telemetry = telemetry
 
-    prev_zone = (
-        node.last_location.get("zone")
-        if isinstance(node.last_location, dict)
-        else None
-    )
+    prev_loc = dict(node.last_location) if isinstance(node.last_location, dict) else None
+    prev_zone = prev_loc.get("zone") if prev_loc else None
     zone_name: str | None = None
+    driving_alert: dict[str, Any] | None = None
     loc: dict[str, Any] | None = None
 
     if body.lat is not None and body.lon is not None and (member.sharing_enabled or body.kind == "sos"):
@@ -1305,6 +1322,18 @@ async def circle_member_checkin(
             if inside_places:
                 zone_name = inside_places[0]
                 loc = {**loc, "zone": zone_name}
+                node.last_location = loc
+            if member.teen_driver_enabled:
+                from hub.services.driving_safety import evaluate_teen_driving
+
+                driving_alert = await evaluate_teen_driving(
+                    session,
+                    member=member,
+                    tenant_id=circle.tenant_id,
+                    node=node,
+                    loc=loc,
+                    prev_loc=prev_loc,
+                )
                 node.last_location = loc
             nodes_repo.append_location_breadcrumb(node, loc, battery_pct=body.battery_pct)
 
@@ -1377,9 +1406,85 @@ async def circle_member_checkin(
         "ok": True,
         "kind": kind,
         "zone": zone_name,
+        "driving_alert": driving_alert,
         "checked_in_at": now_iso,
         "member": _serialize_member(member, node),
     }
+
+
+@router.patch("/circles/{circle_id}/members/{member_id}/driver-safety")
+async def update_member_driver_safety(
+    circle_id: str,
+    member_id: str,
+    body: UpdateDriverSafetyRequest,
+    session: AsyncSession = Depends(get_session),
+    principal: Principal = Depends(authenticate),
+) -> dict:
+    """Configure Teen Driver Safety (speed cap, road speed-limit buffer, night curfew)."""
+    caller = await _resolve_caller(session, principal)
+    circle, actor = await _get_circle_and_membership(session, circle_id, caller)
+    if actor.role not in {"owner", "admin"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the circle organizer can change Teen Driver Safety settings",
+        )
+
+    target = await session.get(CircleMember, member_id)
+    if target is None or target.circle_id != circle.id:
+        raise HTTPException(status_code=404, detail="Circle member not found")
+
+    if body.teen_driver_enabled is not None:
+        target.teen_driver_enabled = body.teen_driver_enabled
+    if body.max_speed_mph is not None:
+        target.max_speed_mph = round(float(body.max_speed_mph), 1)
+    if body.speed_over_limit_mph is not None:
+        target.speed_over_limit_mph = round(float(body.speed_over_limit_mph), 1)
+    if body.curfew_enabled is not None:
+        target.curfew_enabled = body.curfew_enabled
+    if body.curfew_start is not None:
+        target.curfew_start = body.curfew_start
+    if body.curfew_end is not None:
+        target.curfew_end = body.curfew_end
+
+    await remote_repo.append_audit(
+        session,
+        tenant_id=circle.tenant_id,
+        actor=caller.email,
+        action="circle.driver_safety_updated",
+        target_type="circle_member",
+        target_id=target.id,
+        details={
+            "teen_driver_enabled": target.teen_driver_enabled,
+            "max_speed_mph": target.max_speed_mph,
+            "speed_over_limit_mph": target.speed_over_limit_mph,
+            "curfew_enabled": target.curfew_enabled,
+        },
+    )
+    await session.commit()
+    node = await session.get(Node, target.node_id) if target.node_id else None
+    return {"member": _serialize_member(target, node)}
+
+
+@router.get("/circles/{circle_id}/members/{member_id}/driving")
+async def get_member_driving_summary(
+    circle_id: str,
+    member_id: str,
+    days: int = Query(default=7, ge=1, le=30),
+    session: AsyncSession = Depends(get_session),
+    principal: Principal = Depends(authenticate),
+) -> dict:
+    """Return Teen Driver Safety Score (0-100), top speed, miles driven, and speeding events."""
+    from hub.services.driving_safety import build_driving_summary
+
+    caller = await _resolve_caller(session, principal)
+    circle, _viewer = await _get_circle_and_membership(session, circle_id, caller)
+
+    target = await session.get(CircleMember, member_id)
+    if target is None or target.circle_id != circle.id:
+        raise HTTPException(status_code=404, detail="Circle member not found")
+
+    node = await session.get(Node, target.node_id) if target.node_id else None
+    return await build_driving_summary(session, member=target, node=node, days=days)
 
 
 @router.post("/circles/{circle_id}/places", status_code=status.HTTP_201_CREATED)
@@ -1389,7 +1494,7 @@ async def create_circle_place(
     session: AsyncSession = Depends(get_session),
     principal: Principal = Depends(authenticate),
 ) -> dict:
-    """Create a Place geofence (Home, School, Work) for a circle."""
+    """Create a Place geofence (Home, School, Work) or Slow Zone for a circle."""
     settings = get_settings()
     caller = await _resolve_caller(session, principal)
     circle, member = await _get_circle_and_membership(session, circle_id, caller)
@@ -1430,6 +1535,7 @@ async def create_circle_place(
         radius_m=body.radius_m,
         alert_on_enter=body.alert_on_enter,
         alert_on_exit=body.alert_on_exit,
+        max_speed_mph=body.max_speed_mph,
         severity=sev,
         enabled=True,
     )
@@ -1441,7 +1547,13 @@ async def create_circle_place(
         action="circle.place_created",
         target_type="geofence",
         target_id=name,
-        details={"circle_id": circle.id, "lat": body.lat, "lon": body.lon, "radius_m": body.radius_m},
+        details={
+            "circle_id": circle.id,
+            "lat": body.lat,
+            "lon": body.lon,
+            "radius_m": body.radius_m,
+            "max_speed_mph": body.max_speed_mph,
+        },
     )
     await session.commit()
 
@@ -1453,6 +1565,7 @@ async def create_circle_place(
         "radius_m": zone.radius_m,
         "alert_on_enter": zone.alert_on_enter,
         "alert_on_exit": zone.alert_on_exit,
+        "max_speed_mph": zone.max_speed_mph,
         "severity": zone.severity,
         "enabled": zone.enabled,
     }
@@ -1489,6 +1602,10 @@ async def update_circle_place(
         zone.alert_on_enter = body.alert_on_enter
     if body.alert_on_exit is not None:
         zone.alert_on_exit = body.alert_on_exit
+    if body.clear_max_speed:
+        zone.max_speed_mph = None
+    elif body.max_speed_mph is not None:
+        zone.max_speed_mph = body.max_speed_mph
     if body.enabled is not None:
         zone.enabled = body.enabled
 
@@ -1501,6 +1618,7 @@ async def update_circle_place(
         "radius_m": zone.radius_m,
         "alert_on_enter": zone.alert_on_enter,
         "alert_on_exit": zone.alert_on_exit,
+        "max_speed_mph": zone.max_speed_mph,
         "severity": zone.severity,
         "enabled": zone.enabled,
     }

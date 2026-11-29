@@ -8,6 +8,7 @@ import {
   Battery,
   BatteryCharging,
   Bell,
+  Car,
   ChevronDown,
   Compass,
   Crosshair,
@@ -44,6 +45,7 @@ import {
   ClerkCircleSignIn,
   isClerkEnabled,
 } from "@/components/clerk-bridge";
+import { DriverSafetyModal } from "@/components/driver-safety-modal";
 import { InviteModal } from "@/components/invite-modal";
 import { PricingCards, PricingModal } from "@/components/pricing-modal";
 import type { ActiveTrailOverlay, PlaceDraftPreview } from "@/components/circle-map";
@@ -128,9 +130,11 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
   const [placeLat, setPlaceLat] = useState("");
   const [placeLon, setPlaceLon] = useState("");
   const [placeRadius, setPlaceRadius] = useState(200);
+  const [placeMaxSpeed, setPlaceMaxSpeed] = useState<number | null>(null);
   const [alertEnter, setAlertEnter] = useState(true);
   const [alertExit, setAlertExit] = useState(true);
   const [placeBusy, setPlaceBusy] = useState(false);
+  const [driverSafetyMember, setDriverSafetyMember] = useState<CircleMemberItem | null>(null);
 
   // Sync token on load and on Clerk bridge events
   useEffect(() => {
@@ -470,10 +474,12 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
         radius_m: placeRadius,
         alert_on_enter: alertEnter,
         alert_on_exit: alertExit,
+        max_speed_mph: placeMaxSpeed,
       });
       setPlaceName("");
       setPlaceLat("");
       setPlaceLon("");
+      setPlaceMaxSpeed(null);
       setPickingPlace(false);
       await loadCircles();
       setFocusTarget({ lat, lon, zoom: 15, seq: Date.now() });
@@ -731,9 +737,35 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                   </button>
                 </form>
               )}
+              <p className="mt-4 text-center text-[11px] leading-relaxed text-slate-500">
+                We never track you without permission or share your location with anyone outside
+                your chosen Circle.{" "}
+                <Link href="/privacy" className="text-slate-300 underline hover:text-emerald-400">
+                  Privacy Policy
+                </Link>{" "}
+                ·{" "}
+                <Link href="/terms" className="text-slate-300 underline hover:text-emerald-400">
+                  Terms of Service
+                </Link>
+              </p>
             </div>
           </div>
         </section>
+
+        <footer className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 border-t border-slate-800/80 px-6 py-6 text-xs text-slate-500">
+          <span>Meerkat Circle by OpenMeerkat · Private &amp; Ad-Free</span>
+          <div className="flex items-center gap-5">
+            <Link href="/privacy" className="hover:text-emerald-400">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-emerald-400">
+              Terms of Service
+            </Link>
+            <Link href="/pricing" className="hover:text-emerald-400">
+              Pricing
+            </Link>
+          </div>
+        </footer>
       </main>
     );
   }
@@ -1183,6 +1215,11 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                                 Organizer
                               </span>
                             )}
+                            {m.teen_driver_enabled && (
+                              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                Teen Driver
+                              </span>
+                            )}
                           </div>
                           <p className="mt-0.5 truncate text-xs text-slate-400">
                             {!m.sharing_enabled
@@ -1215,7 +1252,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                     </div>
 
                     <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-2">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {m.location && (
                           <button
                             type="button"
@@ -1229,7 +1266,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                             }
                             className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
                           >
-                            <Crosshair className="h-3.5 w-3.5 text-emerald-400" /> Show on Map
+                            <Crosshair className="h-3.5 w-3.5 text-emerald-400" /> Map
                           </button>
                         )}
                         <button
@@ -1240,6 +1277,19 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                         >
                           <Route className="h-3.5 w-3.5 text-sky-400" /> Route
                         </button>
+                        {(activeCircle.is_payer || m.teen_driver_enabled) && (
+                          <button
+                            type="button"
+                            onClick={() => setDriverSafetyMember(m)}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                              m.teen_driver_enabled
+                                ? "bg-sky-500/20 text-sky-200 ring-1 ring-sky-500/40 hover:bg-sky-500/30"
+                                : "bg-slate-800/90 text-slate-300 hover:bg-slate-700"
+                            }`}
+                          >
+                            <Car className="h-3.5 w-3.5" /> Driving
+                          </button>
+                        )}
                       </div>
 
                       {!m.is_payer && (isSelf || activeCircle.is_payer) && (
@@ -1431,6 +1481,35 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                     </div>
                   </div>
 
+                  <div>
+                    <p className="mb-1.5 text-[11px] text-slate-400">
+                      Optional Slow Zone Speed Limit (Teen Driver)
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {(
+                        [
+                          [null, "None"],
+                          [20, "20 mph"],
+                          [25, "25 mph"],
+                          [35, "35 mph"],
+                        ] as const
+                      ).map(([mph, label]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          onClick={() => setPlaceMaxSpeed(mph)}
+                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium ${
+                            placeMaxSpeed === mph
+                              ? "border-sky-400 bg-sky-500/20 text-sky-200"
+                              : "border-slate-700 bg-[#070b14] text-slate-300"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-4 text-xs text-slate-300">
                     <label className="flex items-center gap-1.5">
                       <input
@@ -1468,7 +1547,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
             <div className="space-y-2">
               {activeCircle.recent_events.length === 0 ? (
                 <p className="py-6 text-center text-xs text-slate-400">
-                  Arrival, departure, and check-in events appear here in real time.
+                  Arrival, departure, speeding, and check-in events appear here in real time.
                 </p>
               ) : (
                 activeCircle.recent_events.map((ev) => (
@@ -1477,7 +1556,9 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                     className={`rounded-xl border p-3 text-xs ${
                       ev.kind === "sos"
                         ? "border-red-500/50 bg-red-500/15 text-red-100"
-                        : "border-slate-800 bg-[#101727] text-slate-200"
+                        : ev.kind === "speeding" || ev.kind === "curfew_driving"
+                          ? "border-amber-500/45 bg-amber-500/15 text-amber-100"
+                          : "border-slate-800 bg-[#101727] text-slate-200"
                     }`}
                   >
                     <p className="font-medium">{ev.message}</p>
@@ -1532,6 +1613,15 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                 </button>
               )}
             </div>
+            <div className="mt-2 flex items-center gap-3 border-t border-slate-800/80 pt-2 text-[11px] text-slate-500">
+              <Link href="/privacy" className="hover:text-emerald-400">
+                Privacy Policy
+              </Link>
+              <span>·</span>
+              <Link href="/terms" className="hover:text-emerald-400">
+                Terms of Service
+              </Link>
+            </div>
           </div>
         )}
       </aside>
@@ -1561,6 +1651,19 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
       </main>
 
       {/* Modals */}
+      {driverSafetyMember && activeCircle && (
+        <DriverSafetyModal
+          circleId={activeCircle.id}
+          member={driverSafetyMember}
+          canEdit={activeCircle.is_payer}
+          onClose={() => setDriverSafetyMember(null)}
+          onSaved={loadCircles}
+          onFocusSpot={(lat, lon) =>
+            setFocusTarget({ lat, lon, zoom: 16, seq: Date.now() })
+          }
+        />
+      )}
+
       {showInviteModal && activeCircle && (
         <InviteModal
           circle={activeCircle}

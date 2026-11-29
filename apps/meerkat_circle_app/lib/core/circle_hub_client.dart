@@ -268,6 +268,42 @@ class CircleHubClient {
     return json['zone'] as String?;
   }
 
+  Future<void> updateDriverSafety({
+    required String circleId,
+    required String memberId,
+    bool? teenDriverEnabled,
+    double? maxSpeedMph,
+    double? speedOverLimitMph,
+    bool? curfewEnabled,
+    String? curfewStart,
+    String? curfewEnd,
+  }) async {
+    await _request(
+      'PATCH',
+      '/api/v1/circles/${Uri.encodeComponent(circleId)}/members/${Uri.encodeComponent(memberId)}/driver-safety',
+      body: {
+        'teen_driver_enabled': ?teenDriverEnabled,
+        'max_speed_mph': ?maxSpeedMph,
+        'speed_over_limit_mph': ?speedOverLimitMph,
+        'curfew_enabled': ?curfewEnabled,
+        'curfew_start': ?curfewStart,
+        'curfew_end': ?curfewEnd,
+      },
+    );
+  }
+
+  Future<DrivingSummary> getDrivingSummary(
+    String circleId,
+    String memberId, {
+    int days = 7,
+  }) async {
+    final json = await _request(
+      'GET',
+      '/api/v1/circles/${Uri.encodeComponent(circleId)}/members/${Uri.encodeComponent(memberId)}/driving?days=$days',
+    );
+    return DrivingSummary.fromJson(json);
+  }
+
   Future<void> createPlace({
     required String circleId,
     required String name,
@@ -276,6 +312,7 @@ class CircleHubClient {
     double radiusM = 200.0,
     bool alertOnEnter = true,
     bool alertOnExit = true,
+    double? maxSpeedMph,
   }) async {
     await _request(
       'POST',
@@ -287,6 +324,7 @@ class CircleHubClient {
         'radius_m': radiusM,
         'alert_on_enter': alertOnEnter,
         'alert_on_exit': alertOnExit,
+        'max_speed_mph': ?maxSpeedMph,
       },
     );
   }

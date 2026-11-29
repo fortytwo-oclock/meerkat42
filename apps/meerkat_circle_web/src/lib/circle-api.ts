@@ -18,6 +18,12 @@ export interface CircleMemberItem {
   role: "owner" | "admin" | "member" | string;
   is_payer: boolean;
   sharing_enabled: boolean;
+  teen_driver_enabled?: boolean;
+  max_speed_mph?: number | null;
+  speed_over_limit_mph?: number;
+  curfew_enabled?: boolean;
+  curfew_start?: string | null;
+  curfew_end?: string | null;
   node_id: string | null;
   platform: string | null;
   status: "ONLINE" | "STALE" | "OFFLINE" | "UNKNOWN" | string;
@@ -36,8 +42,37 @@ export interface CirclePlace {
   radius_m: number;
   alert_on_enter: boolean;
   alert_on_exit: boolean;
+  max_speed_mph?: number | null;
   severity: string;
   enabled: boolean;
+}
+
+export interface DrivingIncident {
+  id: string;
+  kind: "speeding" | "curfew_driving" | string;
+  message: string;
+  road_or_zone: string | null;
+  lat: number | null;
+  lon: number | null;
+  created_at: string;
+}
+
+export interface DrivingSummary {
+  member_id: string;
+  display_name: string;
+  days: number;
+  teen_driver_enabled: boolean;
+  max_speed_mph: number | null;
+  speed_over_limit_mph: number;
+  curfew_enabled: boolean;
+  curfew_start: string | null;
+  curfew_end: string | null;
+  safety_score: number;
+  top_speed_mph: number;
+  total_miles: number;
+  speeding_count: number;
+  curfew_count: number;
+  incidents: DrivingIncident[];
 }
 
 export interface CircleEvent {
@@ -363,6 +398,31 @@ export const circleApi = {
       body: JSON.stringify(payload),
     }),
 
+  updateDriverSafety: (
+    circleId: string,
+    memberId: string,
+    payload: {
+      teen_driver_enabled?: boolean;
+      max_speed_mph?: number | null;
+      speed_over_limit_mph?: number;
+      curfew_enabled?: boolean;
+      curfew_start?: string;
+      curfew_end?: string;
+    },
+  ) =>
+    req<{ member: CircleMemberItem }>(
+      `/api/v1/circles/${encodeURIComponent(circleId)}/members/${encodeURIComponent(memberId)}/driver-safety`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  getDrivingSummary: (circleId: string, memberId: string, days = 7) =>
+    req<DrivingSummary>(
+      `/api/v1/circles/${encodeURIComponent(circleId)}/members/${encodeURIComponent(memberId)}/driving?days=${days}`,
+    ),
+
   createPlace: (
     circleId: string,
     payload: {
@@ -372,6 +432,7 @@ export const circleApi = {
       radius_m: number;
       alert_on_enter: boolean;
       alert_on_exit: boolean;
+      max_speed_mph?: number | null;
     },
   ) =>
     req<CirclePlace>(`/api/v1/circles/${encodeURIComponent(circleId)}/places`, {

@@ -58,6 +58,18 @@ export default function PricingPage() {
             window.location.href = "/";
           }}
         />
+
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-6 text-xs text-slate-500">
+          <span>Only 1 person pays · We never sell or share your location</span>
+          <div className="flex items-center gap-4">
+            <Link href="/privacy" className="hover:text-emerald-400">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-emerald-400">
+              Terms of Service
+            </Link>
+          </div>
+        </footer>
       </div>
     </main>
   );

@@ -149,6 +149,12 @@ class CircleMember {
     required this.isPayer,
     required this.sharingEnabled,
     required this.status,
+    this.teenDriverEnabled = false,
+    this.maxSpeedMph,
+    this.speedOverLimitMph = 10.0,
+    this.curfewEnabled = false,
+    this.curfewStart,
+    this.curfewEnd,
     this.nodeId,
     this.platform,
     this.lastSeen,
@@ -165,6 +171,12 @@ class CircleMember {
   final String role;
   final bool isPayer;
   final bool sharingEnabled;
+  final bool teenDriverEnabled;
+  final double? maxSpeedMph;
+  final double speedOverLimitMph;
+  final bool curfewEnabled;
+  final String? curfewStart;
+  final String? curfewEnd;
   final String status;
   final String? nodeId;
   final String? platform;
@@ -184,6 +196,13 @@ class CircleMember {
       role: (json['role'] as String?) ?? 'member',
       isPayer: json['is_payer'] == true,
       sharingEnabled: json['sharing_enabled'] != false,
+      teenDriverEnabled: json['teen_driver_enabled'] == true,
+      maxSpeedMph: (json['max_speed_mph'] as num?)?.toDouble(),
+      speedOverLimitMph:
+          (json['speed_over_limit_mph'] as num?)?.toDouble() ?? 10.0,
+      curfewEnabled: json['curfew_enabled'] == true,
+      curfewStart: json['curfew_start'] as String?,
+      curfewEnd: json['curfew_end'] as String?,
       status: (json['status'] as String?) ?? 'UNKNOWN',
       nodeId: json['node_id'] as String?,
       platform: json['platform'] as String?,
@@ -199,6 +218,87 @@ class CircleMember {
   }
 }
 
+class DrivingIncident {
+  const DrivingIncident({
+    required this.id,
+    required this.kind,
+    required this.message,
+    required this.createdAt,
+    this.roadOrZone,
+    this.lat,
+    this.lon,
+  });
+
+  final String id;
+  final String kind;
+  final String message;
+  final String createdAt;
+  final String? roadOrZone;
+  final double? lat;
+  final double? lon;
+
+  factory DrivingIncident.fromJson(Map<String, dynamic> json) {
+    return DrivingIncident(
+      id: (json['id'] as String?) ?? '',
+      kind: (json['kind'] as String?) ?? 'speeding',
+      message: (json['message'] as String?) ?? '',
+      createdAt: (json['created_at'] as String?) ?? '',
+      roadOrZone: json['road_or_zone'] as String?,
+      lat: (json['lat'] as num?)?.toDouble(),
+      lon: (json['lon'] as num?)?.toDouble(),
+    );
+  }
+}
+
+class DrivingSummary {
+  const DrivingSummary({
+    required this.memberId,
+    required this.displayName,
+    required this.teenDriverEnabled,
+    required this.safetyScore,
+    required this.topSpeedMph,
+    required this.totalMiles,
+    required this.speedingCount,
+    required this.curfewCount,
+    required this.incidents,
+    this.maxSpeedMph,
+    this.speedOverLimitMph = 10.0,
+  });
+
+  final String memberId;
+  final String displayName;
+  final bool teenDriverEnabled;
+  final double? maxSpeedMph;
+  final double speedOverLimitMph;
+  final int safetyScore;
+  final double topSpeedMph;
+  final double totalMiles;
+  final int speedingCount;
+  final int curfewCount;
+  final List<DrivingIncident> incidents;
+
+  factory DrivingSummary.fromJson(Map<String, dynamic> json) {
+    final rawInc = json['incidents'] as List<dynamic>? ?? const [];
+    return DrivingSummary(
+      memberId: (json['member_id'] as String?) ?? '',
+      displayName: (json['display_name'] as String?) ?? '',
+      teenDriverEnabled: json['teen_driver_enabled'] == true,
+      maxSpeedMph: (json['max_speed_mph'] as num?)?.toDouble(),
+      speedOverLimitMph:
+          (json['speed_over_limit_mph'] as num?)?.toDouble() ?? 10.0,
+      safetyScore: (json['safety_score'] as num?)?.toInt() ?? 100,
+      topSpeedMph: (json['top_speed_mph'] as num?)?.toDouble() ?? 0.0,
+      totalMiles: (json['total_miles'] as num?)?.toDouble() ?? 0.0,
+      speedingCount: (json['speeding_count'] as num?)?.toInt() ?? 0,
+      curfewCount: (json['curfew_count'] as num?)?.toInt() ?? 0,
+      incidents: rawInc
+          .whereType<Map<String, dynamic>>()
+          .map(DrivingIncident.fromJson)
+          .toList(),
+    );
+  }
+}
+
 class CirclePlace {
   const CirclePlace({
     required this.id,
@@ -208,6 +308,7 @@ class CirclePlace {
     required this.radiusM,
     required this.alertOnEnter,
     required this.alertOnExit,
+    this.maxSpeedMph,
   });
 
   final String id;
@@ -217,6 +318,7 @@ class CirclePlace {
   final double radiusM;
   final bool alertOnEnter;
   final bool alertOnExit;
+  final double? maxSpeedMph;
 
   factory CirclePlace.fromJson(Map<String, dynamic> json) {
     return CirclePlace(
@@ -227,6 +329,7 @@ class CirclePlace {
       radiusM: (json['radius_m'] as num?)?.toDouble() ?? 200.0,
       alertOnEnter: json['alert_on_enter'] != false,
       alertOnExit: json['alert_on_exit'] != false,
+      maxSpeedMph: (json['max_speed_mph'] as num?)?.toDouble(),
     );
   }
 }

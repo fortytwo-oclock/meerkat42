@@ -534,13 +534,11 @@ async def mobile_agent_checkin(
         )
     ).scalar_one_or_none()
 
-    prev_zone = (
-        node.last_location.get("zone")
-        if isinstance(node.last_location, dict)
-        else None
-    )
+    prev_loc = dict(node.last_location) if isinstance(node.last_location, dict) else None
+    prev_zone = prev_loc.get("zone") if prev_loc else None
 
     zone_name: str | None = None
+    driving_alert: dict | None = None
     sharing_paused = bool(circle_member is not None and not circle_member.sharing_enabled)
     if req.location is not None and not sharing_paused:
         raw_loc = {
@@ -559,6 +557,18 @@ async def mobile_agent_checkin(
             if inside_places:
                 zone_name = inside_places[0]
                 loc = {**loc, "zone": zone_name}
+                node.last_location = loc
+            if circle_member is not None and circle_member.teen_driver_enabled:
+                from hub.services.driving_safety import evaluate_teen_driving
+
+                driving_alert = await evaluate_teen_driving(
+                    session,
+                    member=circle_member,
+                    tenant_id=identity.tenant_id,
+                    node=node,
+                    loc=loc,
+                    prev_loc=prev_loc,
+                )
                 node.last_location = loc
             nodes_repo.append_location_breadcrumb(
                 node,
@@ -611,6 +621,7 @@ async def mobile_agent_checkin(
         "status": "online",
         "zone": zone_name,
         "sharing_paused": sharing_paused,
+        "driving_alert": driving_alert,
         "checked_in_at": now_iso,
     }
 
