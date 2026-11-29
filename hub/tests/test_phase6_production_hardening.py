@@ -258,7 +258,9 @@ class PushRelayAndStoreManifestsTest(unittest.TestCase):
         ]
         self.assertIn("android.permission.INTERNET", perms)
         self.assertIn("android.permission.POST_NOTIFICATIONS", perms)
-        self.assertIn("android.permission.FOREGROUND_SERVICE", perms)
+        self.assertIn("android.permission.RECEIVE_BOOT_COMPLETED", perms)
+        # Keep Google Play compliance: avoid restricted FOREGROUND_SERVICE_* declarations
+        self.assertNotIn("android.permission.FOREGROUND_SERVICE", perms)
 
 
 class SsoCallbackEndpointTest(unittest.TestCase):
