@@ -8,6 +8,7 @@ from hub.api.v1 import (
     branding,
     billing,
     channels,
+    circle_watches,
     circles,
     commands,
     emergency,
@@ -36,6 +37,7 @@ api_router.include_router(licenses.router, tags=["license"])
 api_router.include_router(groups.router, tags=["groups"])
 api_router.include_router(nodes.router, tags=["nodes"])
 api_router.include_router(location.router, tags=["location"])
+api_router.include_router(circle_watches.router, tags=["circles-watches"])
 api_router.include_router(circles.router, tags=["circles"])
 api_router.include_router(map_tiles.router, tags=["map-tiles"])
 api_router.include_router(alerts.router, tags=["alerts"])

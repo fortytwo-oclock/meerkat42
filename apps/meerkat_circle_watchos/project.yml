@@ -1,0 +1,38 @@
+name: MeerkatCircleWatch
+options:
+  bundleIdPrefix: com.openmeerkat.circle
+  deploymentTarget:
+    watchOS: "10.0"
+
+targets:
+  MeerkatCircleWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: MeerkatCircleWatch
+        excludes:
+          - CircleComplicationWidget.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.openmeerkat.circle.watchkitapp
+        INFOPLIST_FILE: MeerkatCircleWatch/Info.plist
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: 4
+        WK_RUNS_INDEPENDENTLY_OF_COMPANION_APP: YES
+    dependencies:
+      - target: MeerkatCircleComplication
+
+  MeerkatCircleComplication:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: MeerkatCircleWatch/CircleComplicationWidget.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.openmeerkat.circle.watchkitapp.complication
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: 4
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSExtensionPointIdentifier: com.apple.widgetkit-extension

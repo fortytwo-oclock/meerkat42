@@ -504,10 +504,461 @@ class _CircleAppShellState extends State<CircleAppShell> {
                 ),
               ),
             ],
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                unawaited(_showFamilyCareSheet(circle, member));
+              },
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                foregroundColor: const Color(0xFF38BDF8),
+              ),
+              icon: const Icon(Icons.watch_outlined, size: 19),
+              label: Text(
+                member.watches.isNotEmpty
+                    ? 'Family Care, ICE & Watches (${member.watches.length})'
+                    : 'Family Care, Medical ICE & Pair Watch',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _showFamilyCareSheet(
+    CircleDetail circle,
+    CircleMember member,
+  ) async {
+    final canEdit = circle.isPayer || member.id == circle.myMemberId;
+    var tab = 0; // 0 = Safety & Care, 1 = Medical ICE, 2 = Watches
+    var busy = false;
+
+    // Care state
+    var lowBattEnabled = member.lowBatteryAlertEnabled;
+    var lowBattThreshold = member.lowBatteryThreshold;
+    var nightWander = member.nightWanderEnabled;
+    var wellnessEnabled = member.wellnessCheckinEnabled;
+    final expectedPlaceCtrl =
+        TextEditingController(text: member.expectedPlaceName ?? '');
+    final expectedTimeCtrl =
+        TextEditingController(text: member.expectedByTime ?? '08:15');
+
+    // ICE state
+    final bloodCtrl = TextEditingController(text: member.ice.bloodType ?? '');
+    final allergyCtrl = TextEditingController(text: member.ice.allergies ?? '');
+    final medsCtrl = TextEditingController(text: member.ice.medications ?? '');
+    final docCtrl = TextEditingController(text: member.ice.doctorPhone ?? '');
+    final notesCtrl = TextEditingController(text: member.ice.notes ?? '');
+
+    // Watch state
+    var watchPlatform = 'watchos';
+    WatchPairCodeInfo? generatedCode;
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: const Color(0xFF0D1321),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) => SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                24 + MediaQuery.of(ctx).viewInsets.bottom,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '${member.displayName} — Family Care & Watch',
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<int>(
+                        segments: [
+                          const ButtonSegment(value: 0, label: Text('Care')),
+                          const ButtonSegment(value: 1, label: Text('Medical')),
+                          ButtonSegment(
+                            value: 2,
+                            label: Text('Watch (${member.watches.length})'),
+                          ),
+                        ],
+                        selected: {tab},
+                        onSelectionChanged: (s) =>
+                            setModalState(() => tab = s.first),
+                      ),
+                      const SizedBox(height: 14),
+                      if (tab == 0) ...[
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Low-Battery Warning'),
+                          subtitle: Text(
+                            'Alert your Circle below $lowBattThreshold% before the phone/watch dies',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          value: lowBattEnabled,
+                          onChanged: canEdit
+                              ? (v) => setModalState(() => lowBattEnabled = v)
+                              : null,
+                        ),
+                        if (lowBattEnabled)
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final pct in const [10, 15, 20, 25])
+                                ChoiceChip(
+                                  label: Text('$pct%'),
+                                  selected: lowBattThreshold == pct,
+                                  onSelected: canEdit
+                                      ? (_) => setModalState(
+                                            () => lowBattThreshold = pct,
+                                          )
+                                      : null,
+                                ),
+                            ],
+                          ),
+                        const Divider(height: 20),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Nighttime Left-Home Alert'),
+                          subtitle: const Text(
+                            'Alert if they leave Home late at night (10 PM – 6 AM)',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          value: nightWander,
+                          onChanged: canEdit
+                              ? (v) => setModalState(() => nightWander = v)
+                              : null,
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Daily Morning Wellness Check-In'),
+                          subtitle: const Text(
+                            'Gentle reminder if no activity or tap by 11:00 AM',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          value: wellnessEnabled,
+                          onChanged: canEdit
+                              ? (v) => setModalState(() => wellnessEnabled = v)
+                              : null,
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: TextField(
+                                controller: expectedPlaceCtrl,
+                                enabled: canEdit,
+                                decoration: const InputDecoration(
+                                  labelText: 'Expected Place (e.g. School)',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: expectedTimeCtrl,
+                                enabled: canEdit,
+                                decoration: const InputDecoration(
+                                  labelText: 'By (HH:MM)',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (canEdit) ...[
+                          const SizedBox(height: 14),
+                          FilledButton(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    setModalState(() => busy = true);
+                                    try {
+                                      await _client.updateCareSafety(
+                                        circleId: circle.id,
+                                        memberId: member.id,
+                                        lowBatteryAlertEnabled: lowBattEnabled,
+                                        lowBatteryThreshold: lowBattThreshold,
+                                        nightWanderEnabled: nightWander,
+                                        wellnessCheckinEnabled: wellnessEnabled,
+                                        expectedPlaceName:
+                                            expectedPlaceCtrl.text.trim(),
+                                        expectedByTime: expectedPlaceCtrl.text
+                                                .trim()
+                                                .isNotEmpty
+                                            ? expectedTimeCtrl.text.trim()
+                                            : '',
+                                      );
+                                      await _loadCircles(silent: true);
+                                      if (ctx.mounted) Navigator.of(ctx).pop();
+                                      _toast(
+                                        'Family Care rules saved for ${member.displayName}.',
+                                      );
+                                    } catch (e) {
+                                      setModalState(() => busy = false);
+                                      _toast('$e');
+                                    }
+                                  },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF10B981),
+                              foregroundColor: const Color(0xFF022C22),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            child: Text(busy ? 'Saving…' : 'Save Care Rules'),
+                          ),
+                        ],
+                      ] else if (tab == 1) ...[
+                        const Text(
+                          'Private to your Circle only — never shared outside your family.',
+                          style: TextStyle(fontSize: 12, color: Colors.white70),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: bloodCtrl,
+                          enabled: canEdit,
+                          decoration: const InputDecoration(
+                            labelText: 'Blood Type (e.g. O+)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: allergyCtrl,
+                          enabled: canEdit,
+                          decoration: const InputDecoration(
+                            labelText: 'Allergies',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: medsCtrl,
+                          enabled: canEdit,
+                          decoration: const InputDecoration(
+                            labelText: 'Current Medications',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: docCtrl,
+                          enabled: canEdit,
+                          decoration: const InputDecoration(
+                            labelText: 'Primary Doctor Phone',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: notesCtrl,
+                          enabled: canEdit,
+                          decoration: const InputDecoration(
+                            labelText: 'Emergency Notes',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        if (canEdit) ...[
+                          const SizedBox(height: 14),
+                          FilledButton(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    setModalState(() => busy = true);
+                                    try {
+                                      await _client.updateIceCard(
+                                        circleId: circle.id,
+                                        memberId: member.id,
+                                        bloodType: bloodCtrl.text.trim(),
+                                        allergies: allergyCtrl.text.trim(),
+                                        medications: medsCtrl.text.trim(),
+                                        doctorPhone: docCtrl.text.trim(),
+                                        notes: notesCtrl.text.trim(),
+                                      );
+                                      await _loadCircles(silent: true);
+                                      if (ctx.mounted) Navigator.of(ctx).pop();
+                                      _toast('Private Medical Card saved.');
+                                    } catch (e) {
+                                      setModalState(() => busy = false);
+                                      _toast('$e');
+                                    }
+                                  },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.redAccent,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            child: Text(
+                              busy ? 'Saving…' : 'Save Medical / ICE Card',
+                            ),
+                          ),
+                        ],
+                      ] else ...[
+                        const Text(
+                          'Pair an Apple Watch, Google/Samsung Watch (Wear OS), or Garmin using a 6-letter code — works standalone over LTE without a phone!',
+                          style: TextStyle(fontSize: 12, color: Colors.white70),
+                        ),
+                        const SizedBox(height: 10),
+                        if (canEdit) ...[
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              for (final entry in const [
+                                ('watchos', 'Apple Watch'),
+                                ('wearos', 'Wear OS'),
+                                ('garmin', 'Garmin'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(entry.$2),
+                                  selected: watchPlatform == entry.$1,
+                                  onSelected: (_) => setModalState(
+                                    () => watchPlatform = entry.$1,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    setModalState(() => busy = true);
+                                    try {
+                                      final res =
+                                          await _client.createWatchPairCode(
+                                        circleId: circle.id,
+                                        memberId: member.id,
+                                        platform: watchPlatform,
+                                      );
+                                      setModalState(() {
+                                        generatedCode = res;
+                                        busy = false;
+                                      });
+                                    } catch (e) {
+                                      setModalState(() => busy = false);
+                                      _toast('$e');
+                                    }
+                                  },
+                            icon: const Icon(Icons.watch),
+                            label: const Text('Generate 6-Letter Watch Code'),
+                          ),
+                        ],
+                        if (generatedCode != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0C4A6E)
+                                  .withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: const Color(0xFF38BDF8)),
+                            ),
+                            child: Column(
+                              children: [
+                                const Text(
+                                  'Enter this code on the watch (valid 15 min):',
+                                  style: TextStyle(
+                                      fontSize: 12, color: Colors.white70),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  generatedCode!.formattedCode,
+                                  style: const TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 4,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: generatedCode!.code),
+                                    );
+                                    _toast('Watch code copied!');
+                                  },
+                                  icon: const Icon(Icons.copy, size: 16),
+                                  label: const Text('Copy Code'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        if (member.watches.isEmpty)
+                          const Text(
+                            'No watches paired yet.',
+                            style:
+                                TextStyle(fontSize: 13, color: Colors.white54),
+                          )
+                        else
+                          for (final w in member.watches)
+                            Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.watch,
+                                    color: Color(0xFF38BDF8)),
+                                title: Text(w.label),
+                                subtitle: Text(
+                                  [
+                                    w.platformTitle,
+                                    if (w.batteryPct != null)
+                                      '${w.batteryPct!.round()}%',
+                                    if (w.heartRateBpm != null)
+                                      '${w.heartRateBpm} bpm',
+                                  ].join(' · '),
+                                ),
+                                trailing: canEdit
+                                    ? IconButton(
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: () async {
+                                          await _client.unpairWatch(
+                                            circle.id,
+                                            w.id,
+                                          );
+                                          await _loadCircles(silent: true);
+                                          if (ctx.mounted) {
+                                            Navigator.of(ctx).pop();
+                                          }
+                                          _toast('Watch unpaired.');
+                                        },
+                                      )
+                                    : null,
+                              ),
+                            ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } finally {
+      expectedPlaceCtrl.dispose();
+      expectedTimeCtrl.dispose();
+      bloodCtrl.dispose();
+      allergyCtrl.dispose();
+      medsCtrl.dispose();
+      docCtrl.dispose();
+      notesCtrl.dispose();
+    }
   }
 
   Future<void> _showDriverSafetySheet(

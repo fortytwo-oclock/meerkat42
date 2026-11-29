@@ -9,6 +9,43 @@ export interface MemberLocation {
   updated_at?: string;
 }
 
+export interface CircleWatchDevice {
+  id: string;
+  member_id: string;
+  label: string;
+  platform: "watchos" | "wearos" | "garmin" | string;
+  platform_title: string;
+  battery_pct: number | null;
+  heart_rate_bpm: number | null;
+  last_lat: number | null;
+  last_lon: number | null;
+  last_zone: string | null;
+  last_seen: string | null;
+  paired_at: string | null;
+  is_active: boolean;
+}
+
+export interface CircleIceCard {
+  blood_type: string | null;
+  allergies: string | null;
+  medications: string | null;
+  doctor_phone: string | null;
+  notes: string | null;
+  has_info: boolean;
+}
+
+export interface WatchPairCodeResponse {
+  code: string;
+  formatted_code: string;
+  expires_at: string;
+  circle_id: string;
+  circle_name: string;
+  member_id: string;
+  member_name: string;
+  platform_hint: string;
+  label_hint: string;
+}
+
 export interface CircleMemberItem {
   id: string;
   display_name: string;
@@ -24,6 +61,21 @@ export interface CircleMemberItem {
   curfew_enabled?: boolean;
   curfew_start?: string | null;
   curfew_end?: string | null;
+  low_battery_alert_enabled?: boolean;
+  low_battery_threshold?: number;
+  night_wander_enabled?: boolean;
+  night_wander_start?: string | null;
+  night_wander_end?: string | null;
+  wellness_checkin_enabled?: boolean;
+  wellness_cutoff_time?: string | null;
+  last_wellness_ok_at?: string | null;
+  wellness_checked_in_today?: boolean;
+  expected_place_name?: string | null;
+  expected_by_time?: string | null;
+  ice?: CircleIceCard;
+  watches?: CircleWatchDevice[];
+  heart_rate_bpm?: number | null;
+  active_device_label?: string | null;
   node_id: string | null;
   platform: string | null;
   status: "ONLINE" | "STALE" | "OFFLINE" | "UNKNOWN" | string;
@@ -421,6 +473,64 @@ export const circleApi = {
   getDrivingSummary: (circleId: string, memberId: string, days = 7) =>
     req<DrivingSummary>(
       `/api/v1/circles/${encodeURIComponent(circleId)}/members/${encodeURIComponent(memberId)}/driving?days=${days}`,
+    ),
+
+  updateCareSafety: (
+    circleId: string,
+    memberId: string,
+    payload: {
+      low_battery_alert_enabled?: boolean;
+      low_battery_threshold?: number;
+      night_wander_enabled?: boolean;
+      night_wander_start?: string;
+      night_wander_end?: string;
+      wellness_checkin_enabled?: boolean;
+      wellness_cutoff_time?: string;
+      expected_place_name?: string;
+      expected_by_time?: string;
+    },
+  ) =>
+    req<{ member: CircleMemberItem }>(
+      `/api/v1/circles/${encodeURIComponent(circleId)}/members/${encodeURIComponent(memberId)}/care-safety`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+
+  updateIceCard: (
+    circleId: string,
+    memberId: string,
+    payload: {
+      blood_type?: string;
+      allergies?: string;
+      medications?: string;
+      doctor_phone?: string;
+      notes?: string;
+    },
+  ) =>
+    req<{ member: CircleMemberItem }>(
+      `/api/v1/circles/${encodeURIComponent(circleId)}/members/${encodeURIComponent(memberId)}/ice`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+
+  createWatchPairCode: (
+    circleId: string,
+    memberId: string,
+    payload: { platform: "watchos" | "wearos" | "garmin"; label?: string },
+  ) =>
+    req<WatchPairCodeResponse>(
+      `/api/v1/circles/${encodeURIComponent(circleId)}/members/${encodeURIComponent(memberId)}/watches/pair-code`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+
+  unpairWatch: (circleId: string, watchId: string) =>
+    req<{ unpaired: string }>(
+      `/api/v1/circles/${encodeURIComponent(circleId)}/watches/${encodeURIComponent(watchId)}`,
+      { method: "DELETE" },
+    ),
+
+  submitWellnessOk: (circleId: string, note?: string) =>
+    req<{ ok: boolean; checked_in_at: string; message: string }>(
+      `/api/v1/circles/${encodeURIComponent(circleId)}/wellness-ok`,
+      { method: "POST", body: JSON.stringify({ note }) },
     ),
 
   createPlace: (

@@ -23,14 +23,19 @@ Meerkat Circle is the standalone Friends & Family location-sharing companion bui
 ## Components in `fortytwo-oclock/meerkat42-private`
 
 - **Hub Backend**:
-  - `hub/models/circle.py`, `hub/migrations/versions/0016_family_circles.py`, & `hub/migrations/versions/0017_teen_driver_safety.py`
+  - `hub/models/circle.py`, `hub/migrations/versions/0016_family_circles.py`, `0017_teen_driver_safety.py`, & `0018_family_care_and_watches.py`
   - `hub/services/driving_safety.py` (3-layer Teen Driver Safety engine: custom Slow Zones, cached OSM road speed limits, hard highway speed cap, optional night curfew, and 7-day Driver Safety Score)
+  - `hub/services/family_care.py` (Low-Battery warnings, Nighttime Wandering / Left-Home Late alerts, Daily Wellness check-ins, Expected-By School/Place schedules, and Crash/Fall emergency alerts)
+  - `hub/api/v1/circle_watches.py` (6-letter Watch Code pairing, Watch-authenticated `/circles/watches/{pair,checkin,me}`, Family Care rules, Private ICE Medical Card, and Daily Wellness endpoints)
   - `hub/api/v1/circles.py` (`/api/v1/circles/*`, including `PATCH /members/{id}/driver-safety` and `GET /members/{id}/driving`)
-  - `hub/api/v1/location.py` (`/api/v1/agent/checkin` Place transition events, Teen Driver speed evaluation & Sharing OFF privacy guard)
+  - `hub/api/v1/location.py` (`/api/v1/agent/checkin` Place transition events, Teen Driver speed evaluation, Family Care alerts & Sharing OFF privacy guard)
   - `hub/api/v1/auth.py` (`/api/v1/auth/mobile/{start,complete,poll}` supporting `app: "circle"` -> `meerkatcircle://auth`)
   - `hub/api/v1/store_billing.py` (`GET /api/v1/billing/store/catalog?app=circle` & StoreKit 2 / Google Play receipt verification)
-- **Standalone Web App / PWA**: `apps/meerkat_circle_web/` (Next.js 15 + MapLibre GL v6 + Clerk Production, hosted at `https://circle.openmeerkat.com`, including plain-English `/privacy` and `/terms` pages for App Store / Google Play compliance)
-- **Standalone Mobile & Desktop App**: `apps/meerkat_circle_app/` (Flutter iOS/Android/macOS/Windows/Linux, bundle ID `com.openmeerkat.circle`, URL scheme `meerkatcircle://`, with OpenFreeMap WebView, Teen Driver Safety sheet, and Privacy/Terms links)
+- **Standalone Web App / PWA**: `apps/meerkat_circle_web/` (Next.js 15 + MapLibre GL v6 + Clerk Production, hosted at `https://circle.openmeerkat.com`, including `/privacy`, `/terms`, Teen Driver Safety, Family Care, Private ICE Card, and Watch Pairing)
+- **Standalone Mobile & Desktop App**: `apps/meerkat_circle_app/` (Flutter iOS/Android/macOS/Windows/Linux, bundle ID `com.openmeerkat.circle`, URL scheme `meerkatcircle://`)
+- **Standalone Wear OS App (Google Pixel Watch & Samsung Galaxy Watch)**: `apps/meerkat_circle_wear/` (Kotlin + Jetpack Compose for Wear OS, LTE standalone, WorkManager 15-min GPS check-ins, Quick Tile, 6-letter Watch Code keypad)
+- **Standalone Apple Watch App (watchOS 10+)**: `apps/meerkat_circle_watchos/` (SwiftUI + WidgetKit Complication + CoreLocation, LTE standalone & Apple Watch For Your Kids compatible)
+- **Garmin Connect IQ Companion App**: `apps/meerkat_circle_garmin/` (Monkey C Connect IQ app supporting LTE & Bluetooth-bridged Garmins with GPS, heart rate, battery, `I'm Here ✓`, and 2-step `SOS`)
 
 ## Local-Staging Quick Start
 

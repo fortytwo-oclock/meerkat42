@@ -601,8 +601,35 @@ async def mobile_agent_checkin(
                             place_name=prev_zone,
                         )
                     )
+                    from hub.services.family_care import evaluate_night_wandering
+
+                    await evaluate_night_wandering(
+                        session,
+                        member=circle_member,
+                        tenant_id=identity.tenant_id,
+                        node=node,
+                        prev_zone=prev_zone,
+                        zone_name=zone_name,
+                        loc=loc,
+                    )
     elif circle_member is not None and not sharing_paused:
         circle_member.last_checkin_at = datetime.now(timezone.utc)
+
+    battery_alert: dict | None = None
+    if circle_member is not None and not sharing_paused:
+        from hub.services.family_care import evaluate_low_battery, mark_wellness_ok
+
+        mark_wellness_ok(circle_member)
+        battery_alert = await evaluate_low_battery(
+            session,
+            member=circle_member,
+            tenant_id=identity.tenant_id,
+            node=node,
+            battery_pct=req.battery_pct,
+            charging=req.charging,
+            zone_name=zone_name or prev_zone,
+            loc=node.last_location if isinstance(node.last_location, dict) else None,
+        )
 
     await session.commit()
 
@@ -622,6 +649,7 @@ async def mobile_agent_checkin(
         "zone": zone_name,
         "sharing_paused": sharing_paused,
         "driving_alert": driving_alert,
+        "battery_alert": battery_alert,
         "checked_in_at": now_iso,
     }
 

@@ -26,6 +26,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Watch,
   X,
 } from "lucide-react";
 import {
@@ -46,6 +47,7 @@ import {
   isClerkEnabled,
 } from "@/components/clerk-bridge";
 import { DriverSafetyModal } from "@/components/driver-safety-modal";
+import { FamilyCareModal } from "@/components/family-care-modal";
 import { InviteModal } from "@/components/invite-modal";
 import { PricingCards, PricingModal } from "@/components/pricing-modal";
 import type { ActiveTrailOverlay, PlaceDraftPreview } from "@/components/circle-map";
@@ -135,6 +137,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
   const [alertExit, setAlertExit] = useState(true);
   const [placeBusy, setPlaceBusy] = useState(false);
   const [driverSafetyMember, setDriverSafetyMember] = useState<CircleMemberItem | null>(null);
+  const [careModalMember, setCareModalMember] = useState<CircleMemberItem | null>(null);
 
   // Sync token on load and on Clerk bridge events
   useEffect(() => {
@@ -1290,6 +1293,20 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                             <Car className="h-3.5 w-3.5" /> Driving
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setCareModalMember(m)}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium ${
+                            (m.watches?.length || 0) > 0 || m.night_wander_enabled || m.ice?.has_info
+                              ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/40 hover:bg-emerald-500/25"
+                              : "bg-slate-800/90 text-slate-300 hover:bg-slate-700"
+                          }`}
+                        >
+                          <Watch className="h-3.5 w-3.5" />
+                          {(m.watches?.length || 0) > 0
+                            ? `Care · ${m.watches!.length} Watch`
+                            : "Care & Watch"}
+                        </button>
                       </div>
 
                       {!m.is_payer && (isSelf || activeCircle.is_payer) && (
@@ -1661,6 +1678,19 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
           onFocusSpot={(lat, lon) =>
             setFocusTarget({ lat, lon, zoom: 16, seq: Date.now() })
           }
+        />
+      )}
+
+      {careModalMember && activeCircle && (
+        <FamilyCareModal
+          circleId={activeCircle.id}
+          member={
+            activeCircle.members.find((x) => x.id === careModalMember.id) || careModalMember
+          }
+          places={activeCircle.places}
+          canEdit={activeCircle.is_payer || careModalMember.id === activeCircle.my_member_id}
+          onClose={() => setCareModalMember(null)}
+          onSaved={loadCircles}
         />
       )}
 

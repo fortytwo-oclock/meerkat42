@@ -401,9 +401,18 @@ async def _get_circle_and_membership(
     return circle, member
 
 
-def _serialize_member(member: CircleMember, node: Node | None) -> dict[str, Any]:
+def _serialize_member(
+    member: CircleMember,
+    node: Node | None,
+    watches: list[Any] | None = None,
+) -> dict[str, Any]:
+    from hub.api.v1.circle_watches import serialize_watch
+    from hub.services.family_care import wellness_checked_in_today
+
     battery_pct: float | None = None
     battery_charging: bool | None = None
+    heart_rate_bpm: int | None = None
+    active_device_label: str | None = None
     if node and isinstance(node.last_telemetry, dict):
         batt = node.last_telemetry.get("battery")
         if isinstance(batt, dict):
@@ -411,6 +420,10 @@ def _serialize_member(member: CircleMember, node: Node | None) -> dict[str, Any]
                 battery_pct = round(float(batt["pct"]), 1)
             if isinstance(batt.get("charging"), bool):
                 battery_charging = batt["charging"]
+        if isinstance(node.last_telemetry.get("heart_rate_bpm"), int):
+            heart_rate_bpm = node.last_telemetry["heart_rate_bpm"]
+        if isinstance(node.last_telemetry.get("active_device"), str):
+            active_device_label = node.last_telemetry["active_device"]
 
     location: dict[str, Any] | None = None
     if member.sharing_enabled and node and isinstance(node.last_location, dict):
@@ -424,6 +437,31 @@ def _serialize_member(member: CircleMember, node: Node | None) -> dict[str, Any]
         if node.last_seen is not None:
             last_seen_iso = node.last_seen.isoformat()
         platform = node.platform
+
+    watch_list = [serialize_watch(w) for w in (watches or [])]
+    if heart_rate_bpm is None:
+        for w in watches or []:
+            if getattr(w, "heart_rate_bpm", None) is not None:
+                heart_rate_bpm = w.heart_rate_bpm
+                break
+
+    ice_card = {
+        "blood_type": member.ice_blood_type,
+        "allergies": member.ice_allergies,
+        "medications": member.ice_medications,
+        "doctor_phone": member.ice_doctor_phone,
+        "notes": member.ice_notes,
+        "has_info": any(
+            bool((v or "").strip())
+            for v in (
+                member.ice_blood_type,
+                member.ice_allergies,
+                member.ice_medications,
+                member.ice_doctor_phone,
+                member.ice_notes,
+            )
+        ),
+    }
 
     return {
         "id": member.id,
@@ -440,6 +478,23 @@ def _serialize_member(member: CircleMember, node: Node | None) -> dict[str, Any]
         "curfew_enabled": bool(member.curfew_enabled),
         "curfew_start": member.curfew_start,
         "curfew_end": member.curfew_end,
+        "low_battery_alert_enabled": bool(member.low_battery_alert_enabled),
+        "low_battery_threshold": int(member.low_battery_threshold or 15),
+        "night_wander_enabled": bool(member.night_wander_enabled),
+        "night_wander_start": member.night_wander_start,
+        "night_wander_end": member.night_wander_end,
+        "wellness_checkin_enabled": bool(member.wellness_checkin_enabled),
+        "wellness_cutoff_time": member.wellness_cutoff_time,
+        "last_wellness_ok_at": (
+            member.last_wellness_ok_at.isoformat() if member.last_wellness_ok_at else None
+        ),
+        "wellness_checked_in_today": wellness_checked_in_today(member),
+        "expected_place_name": member.expected_place_name,
+        "expected_by_time": member.expected_by_time,
+        "ice": ice_card,
+        "watches": watch_list,
+        "heart_rate_bpm": heart_rate_bpm,
+        "active_device_label": active_device_label,
         "node_id": member.node_id,
         "platform": platform,
         "status": status_val,
@@ -457,6 +512,8 @@ async def _serialize_circle_detail(
     viewer_member: CircleMember,
     settings: Settings,
 ) -> dict[str, Any]:
+    from hub.models import CircleWatchDevice
+
     plan = await _effective_circle_plan(session, circle, settings)
     members_rows = list(
         (
@@ -474,6 +531,22 @@ async def _serialize_circle_detail(
             await session.execute(select(Node).where(Node.node_id.in_(node_ids)))
         ).scalars()
         nodes_by_id = {n.node_id: n for n in n_rows}
+
+    watch_rows = list(
+        (
+            await session.execute(
+                select(CircleWatchDevice)
+                .where(
+                    CircleWatchDevice.circle_id == circle.id,
+                    CircleWatchDevice.is_active.is_(True),
+                )
+                .order_by(CircleWatchDevice.paired_at)
+            )
+        ).scalars()
+    )
+    watches_by_member: dict[str, list[CircleWatchDevice]] = {}
+    for w in watch_rows:
+        watches_by_member.setdefault(w.member_id, []).append(w)
 
     places_rows = list(
         (
@@ -521,7 +594,10 @@ async def _serialize_circle_detail(
         "my_member_id": viewer_member.id,
         "my_node_id": viewer_member.node_id,
         "my_sharing_enabled": viewer_member.sharing_enabled,
-        "members": [_serialize_member(m, nodes_by_id.get(m.node_id or "")) for m in members_rows],
+        "members": [
+            _serialize_member(m, nodes_by_id.get(m.node_id or ""), watches_by_member.get(m.id))
+            for m in members_rows
+        ],
         "places": [
             {
                 "id": z.id,
@@ -1361,21 +1437,51 @@ async def circle_member_checkin(
                         place_name=prev_zone,
                     )
                 )
+                from hub.services.family_care import evaluate_night_wandering
 
-    kind = "sos" if body.kind.strip().lower() == "sos" else "checkin"
-    if kind == "sos":
-        note = (body.note or "needs help right now!").strip()
-        place_suffix = f" near {zone_name}" if zone_name else ""
-        session.add(
-            CircleCheckinEvent(
-                circle_id=circle.id,
-                member_id=member.id,
-                kind="sos",
-                message=f"SOS: {member.display_name} {note}{place_suffix}",
-                lat=loc["lat"] if loc else None,
-                lon=loc["lon"] if loc else None,
-                place_name=zone_name,
-            )
+                await evaluate_night_wandering(
+                    session,
+                    member=member,
+                    tenant_id=circle.tenant_id,
+                    node=node,
+                    prev_zone=prev_zone,
+                    zone_name=zone_name,
+                    loc=loc,
+                    now_utc=now,
+                )
+
+    from hub.services.family_care import (
+        evaluate_low_battery,
+        mark_wellness_ok,
+        record_emergency_event,
+    )
+
+    mark_wellness_ok(member, now)
+    battery_alert = await evaluate_low_battery(
+        session,
+        member=member,
+        tenant_id=circle.tenant_id,
+        node=node,
+        battery_pct=body.battery_pct,
+        charging=body.charging,
+        zone_name=zone_name or prev_zone,
+        loc=loc,
+        now_utc=now,
+    )
+
+    raw_kind = body.kind.strip().lower()
+    kind = raw_kind if raw_kind in {"sos", "fall_alert", "crash_alert"} else "checkin"
+    if kind in {"sos", "fall_alert", "crash_alert"}:
+        await record_emergency_event(
+            session,
+            member=member,
+            tenant_id=circle.tenant_id,
+            node=node,
+            kind=kind,
+            note=body.note,
+            lat=loc["lat"] if loc else None,
+            lon=loc["lon"] if loc else None,
+            zone_name=zone_name,
         )
     elif body.note and body.note.strip():
         place_suffix = f" at {zone_name}" if zone_name else ""
@@ -1407,6 +1513,7 @@ async def circle_member_checkin(
         "kind": kind,
         "zone": zone_name,
         "driving_alert": driving_alert,
+        "battery_alert": battery_alert,
         "checked_in_at": now_iso,
         "member": _serialize_member(member, node),
     }

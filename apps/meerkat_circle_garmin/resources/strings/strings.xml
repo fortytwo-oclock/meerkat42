@@ -1,0 +1,6 @@
+<strings>
+    <string id="AppName">Meerkat Circle</string>
+    <string id="HubUrlTitle">Hub URL</string>
+    <string id="PairCodeTitle">6-Letter Watch Code</string>
+    <string id="WatchTokenTitle">Paired Watch Token (auto-filled)</string>
+</strings>

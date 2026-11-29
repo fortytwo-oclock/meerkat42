@@ -304,6 +304,90 @@ class CircleHubClient {
     return DrivingSummary.fromJson(json);
   }
 
+  Future<void> updateCareSafety({
+    required String circleId,
+    required String memberId,
+    bool? lowBatteryAlertEnabled,
+    int? lowBatteryThreshold,
+    bool? nightWanderEnabled,
+    String? nightWanderStart,
+    String? nightWanderEnd,
+    bool? wellnessCheckinEnabled,
+    String? wellnessCutoffTime,
+    String? expectedPlaceName,
+    String? expectedByTime,
+  }) async {
+    await _request(
+      'PATCH',
+      '/api/v1/circles/${Uri.encodeComponent(circleId)}/members/${Uri.encodeComponent(memberId)}/care-safety',
+      body: {
+        'low_battery_alert_enabled': ?lowBatteryAlertEnabled,
+        'low_battery_threshold': ?lowBatteryThreshold,
+        'night_wander_enabled': ?nightWanderEnabled,
+        'night_wander_start': ?nightWanderStart,
+        'night_wander_end': ?nightWanderEnd,
+        'wellness_checkin_enabled': ?wellnessCheckinEnabled,
+        'wellness_cutoff_time': ?wellnessCutoffTime,
+        'expected_place_name': ?expectedPlaceName,
+        'expected_by_time': ?expectedByTime,
+      },
+    );
+  }
+
+  Future<void> updateIceCard({
+    required String circleId,
+    required String memberId,
+    String? bloodType,
+    String? allergies,
+    String? medications,
+    String? doctorPhone,
+    String? notes,
+  }) async {
+    await _request(
+      'PATCH',
+      '/api/v1/circles/${Uri.encodeComponent(circleId)}/members/${Uri.encodeComponent(memberId)}/ice',
+      body: {
+        'blood_type': ?bloodType,
+        'allergies': ?allergies,
+        'medications': ?medications,
+        'doctor_phone': ?doctorPhone,
+        'notes': ?notes,
+      },
+    );
+  }
+
+  Future<WatchPairCodeInfo> createWatchPairCode({
+    required String circleId,
+    required String memberId,
+    String platform = 'watchos',
+    String? label,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/api/v1/circles/${Uri.encodeComponent(circleId)}/members/${Uri.encodeComponent(memberId)}/watches/pair-code',
+      body: {
+        'platform': platform,
+        if (label != null && label.trim().isNotEmpty) 'label': label.trim(),
+      },
+    );
+    return WatchPairCodeInfo.fromJson(json);
+  }
+
+  Future<void> unpairWatch(String circleId, String watchId) async {
+    await _request(
+      'DELETE',
+      '/api/v1/circles/${Uri.encodeComponent(circleId)}/watches/${Uri.encodeComponent(watchId)}',
+    );
+  }
+
+  Future<void> submitWellnessOk(String circleId, {String? note}) async {
+    await _request(
+      'POST',
+      '/api/v1/circles/${Uri.encodeComponent(circleId)}/wellness-ok',
+      body: {if (note != null && note.trim().isNotEmpty) 'note': note.trim()},
+    );
+  }
+
   Future<void> createPlace({
     required String circleId,
     required String name,

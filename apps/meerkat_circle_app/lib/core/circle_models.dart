@@ -138,6 +138,97 @@ class MemberLocation {
   }
 }
 
+class CircleWatchDevice {
+  const CircleWatchDevice({
+    required this.id,
+    required this.label,
+    required this.platform,
+    required this.platformTitle,
+    this.batteryPct,
+    this.heartRateBpm,
+    this.lastZone,
+    this.lastSeen,
+  });
+
+  final String id;
+  final String label;
+  final String platform;
+  final String platformTitle;
+  final double? batteryPct;
+  final int? heartRateBpm;
+  final String? lastZone;
+  final String? lastSeen;
+
+  factory CircleWatchDevice.fromJson(Map<String, dynamic> json) {
+    return CircleWatchDevice(
+      id: (json['id'] as String?) ?? '',
+      label: (json['label'] as String?) ?? 'Smartwatch',
+      platform: (json['platform'] as String?) ?? 'watchos',
+      platformTitle: (json['platform_title'] as String?) ?? 'Smartwatch',
+      batteryPct: (json['battery_pct'] as num?)?.toDouble(),
+      heartRateBpm: (json['heart_rate_bpm'] as num?)?.toInt(),
+      lastZone: json['last_zone'] as String?,
+      lastSeen: json['last_seen'] as String?,
+    );
+  }
+}
+
+class CircleIceCard {
+  const CircleIceCard({
+    this.bloodType,
+    this.allergies,
+    this.medications,
+    this.doctorPhone,
+    this.notes,
+    this.hasInfo = false,
+  });
+
+  final String? bloodType;
+  final String? allergies;
+  final String? medications;
+  final String? doctorPhone;
+  final String? notes;
+  final bool hasInfo;
+
+  factory CircleIceCard.fromJson(Map<String, dynamic> json) {
+    return CircleIceCard(
+      bloodType: json['blood_type'] as String?,
+      allergies: json['allergies'] as String?,
+      medications: json['medications'] as String?,
+      doctorPhone: json['doctor_phone'] as String?,
+      notes: json['notes'] as String?,
+      hasInfo: json['has_info'] == true,
+    );
+  }
+}
+
+class WatchPairCodeInfo {
+  const WatchPairCodeInfo({
+    required this.code,
+    required this.formattedCode,
+    required this.expiresAt,
+    required this.platformHint,
+    required this.labelHint,
+  });
+
+  final String code;
+  final String formattedCode;
+  final String expiresAt;
+  final String platformHint;
+  final String labelHint;
+
+  factory WatchPairCodeInfo.fromJson(Map<String, dynamic> json) {
+    final raw = (json['code'] as String?) ?? '';
+    return WatchPairCodeInfo(
+      code: raw,
+      formattedCode: (json['formatted_code'] as String?) ?? raw,
+      expiresAt: (json['expires_at'] as String?) ?? '',
+      platformHint: (json['platform_hint'] as String?) ?? 'watchos',
+      labelHint: (json['label_hint'] as String?) ?? 'Smartwatch',
+    );
+  }
+}
+
 class CircleMember {
   const CircleMember({
     required this.id,
@@ -155,6 +246,19 @@ class CircleMember {
     this.curfewEnabled = false,
     this.curfewStart,
     this.curfewEnd,
+    this.lowBatteryAlertEnabled = true,
+    this.lowBatteryThreshold = 15,
+    this.nightWanderEnabled = false,
+    this.nightWanderStart,
+    this.nightWanderEnd,
+    this.wellnessCheckinEnabled = false,
+    this.wellnessCutoffTime,
+    this.wellnessCheckedInToday = false,
+    this.expectedPlaceName,
+    this.expectedByTime,
+    this.ice = const CircleIceCard(),
+    this.watches = const [],
+    this.heartRateBpm,
     this.nodeId,
     this.platform,
     this.lastSeen,
@@ -177,6 +281,19 @@ class CircleMember {
   final bool curfewEnabled;
   final String? curfewStart;
   final String? curfewEnd;
+  final bool lowBatteryAlertEnabled;
+  final int lowBatteryThreshold;
+  final bool nightWanderEnabled;
+  final String? nightWanderStart;
+  final String? nightWanderEnd;
+  final bool wellnessCheckinEnabled;
+  final String? wellnessCutoffTime;
+  final bool wellnessCheckedInToday;
+  final String? expectedPlaceName;
+  final String? expectedByTime;
+  final CircleIceCard ice;
+  final List<CircleWatchDevice> watches;
+  final int? heartRateBpm;
   final String status;
   final String? nodeId;
   final String? platform;
@@ -187,6 +304,8 @@ class CircleMember {
 
   factory CircleMember.fromJson(Map<String, dynamic> json) {
     final locRaw = json['location'];
+    final iceRaw = json['ice'];
+    final watchesRaw = json['watches'] as List<dynamic>? ?? const [];
     return CircleMember(
       id: (json['id'] as String?) ?? '',
       displayName: (json['display_name'] as String?) ?? 'Member',
@@ -203,6 +322,24 @@ class CircleMember {
       curfewEnabled: json['curfew_enabled'] == true,
       curfewStart: json['curfew_start'] as String?,
       curfewEnd: json['curfew_end'] as String?,
+      lowBatteryAlertEnabled: json['low_battery_alert_enabled'] != false,
+      lowBatteryThreshold: (json['low_battery_threshold'] as num?)?.toInt() ?? 15,
+      nightWanderEnabled: json['night_wander_enabled'] == true,
+      nightWanderStart: json['night_wander_start'] as String?,
+      nightWanderEnd: json['night_wander_end'] as String?,
+      wellnessCheckinEnabled: json['wellness_checkin_enabled'] == true,
+      wellnessCutoffTime: json['wellness_cutoff_time'] as String?,
+      wellnessCheckedInToday: json['wellness_checked_in_today'] == true,
+      expectedPlaceName: json['expected_place_name'] as String?,
+      expectedByTime: json['expected_by_time'] as String?,
+      ice: iceRaw is Map<String, dynamic>
+          ? CircleIceCard.fromJson(iceRaw)
+          : const CircleIceCard(),
+      watches: watchesRaw
+          .whereType<Map<String, dynamic>>()
+          .map(CircleWatchDevice.fromJson)
+          .toList(),
+      heartRateBpm: (json['heart_rate_bpm'] as num?)?.toInt(),
       status: (json['status'] as String?) ?? 'UNKNOWN',
       nodeId: json['node_id'] as String?,
       platform: json['platform'] as String?,
