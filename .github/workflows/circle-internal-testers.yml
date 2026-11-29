@@ -1,0 +1,20 @@
+name: Enable Meerkat Circle Internal Testers
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  enable-testers:
+    name: Enable Apple TestFlight & Google Play Internal Testers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run internal testers provisioning
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python3 -m pip install --quiet "PyJWT[crypto]"
+          python3 scripts/enable_circle_internal_testers.py
