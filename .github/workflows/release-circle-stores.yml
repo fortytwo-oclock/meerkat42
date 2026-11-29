@@ -1,0 +1,256 @@
+name: Meerkat Circle Store Builds
+
+on:
+  push:
+    tags:
+      - "circle-v*"
+  workflow_dispatch:
+    inputs:
+      deploy_play_store:
+        description: "Upload signed Android .aab to Google Play Console (requires initial app shell in Play Console)"
+        required: false
+        default: false
+        type: boolean
+      play_track:
+        description: "Google Play track (internal, alpha, beta, production)"
+        required: false
+        default: "internal"
+        type: string
+      deploy_testflight:
+        description: "Upload signed iOS .ipa to Apple TestFlight (when App Store Connect app record exists)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.50.0"
+
+jobs:
+  circle-android-play:
+    name: Build & Sign Meerkat Circle Android (APK + Play AAB)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/meerkat_circle_app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Decode Play App Signing keystore
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release
+      - run: flutter build appbundle --release
+      - name: Package signed Android APK, AAB & SHA-256 checksum
+        run: |
+          mkdir -p dist/android
+          cp build/app/outputs/flutter-apk/app-release.apk dist/android/meerkat-circle-android.apk
+          cp build/app/outputs/bundle/release/app-release.aab dist/android/meerkat-circle-android.aab
+          (cd dist/android && sha256sum meerkat-circle-android.apk meerkat-circle-android.aab > SHA256SUMS.txt)
+      - name: Upload signed AAB to Google Play Console (Internal Track)
+        if: inputs.deploy_play_store == true || startsWith(github.ref, 'refs/tags/circle-v')
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.openmeerkat.circle
+          releaseFiles: apps/meerkat_circle_app/dist/android/meerkat-circle-android.aab
+          track: ${{ inputs.play_track || 'internal' }}
+          status: completed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meerkat-circle-android-apk
+          path: |
+            apps/meerkat_circle_app/dist/android/meerkat-circle-android.apk
+            apps/meerkat_circle_app/dist/android/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meerkat-circle-android-aab
+          path: apps/meerkat_circle_app/dist/android/meerkat-circle-android.aab
+
+  circle-apple-ios:
+    name: Provision, Build & Sign Meerkat Circle iOS (App Store / TestFlight)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/meerkat_circle_app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Import Apple Distribution certificate & App Store Connect API key
+        id: apple_cert
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY_BASE64 }}
+          APPLE_DIST_CERT_BASE64: ${{ secrets.APPLE_DIST_CERT_BASE64 }}
+          APPLE_DIST_CERT_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+        run: |
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          echo "$APP_STORE_CONNECT_PRIVATE_KEY_BASE64" | base64 --decode > "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/circle-signing.keychain-db"
+          KEYCHAIN_PASS="ci-temp-pass-$(date +%s)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          echo "$APPLE_DIST_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          CERT_SERIAL=$(openssl pkcs12 -in "$RUNNER_TEMP/dist.p12" -passin env:APPLE_DIST_CERT_PASSWORD -clcerts -nokeys 2>/dev/null | openssl x509 -noout -serial | sed 's/^serial=//')
+          echo "cert_serial=${CERT_SERIAL}" >> "$GITHUB_OUTPUT"
+          echo "Imported Apple Distribution cert serial: ${CERT_SERIAL}"
+
+          security import "$RUNNER_TEMP/dist.p12" -P "$APPLE_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          rm -f "$RUNNER_TEMP/dist.p12"
+
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security find-identity -v "$KEYCHAIN_PATH"
+      - name: Auto-provision Apple Bundle IDs, Provisioning Profile & IAPs via App Store Connect API
+        id: asc_provision
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY_PATH: ${{ format('{0}/.appstoreconnect/private_keys/AuthKey_{1}.p8', env.HOME, secrets.APP_STORE_CONNECT_API_KEY_ID) }}
+        run: |
+          python3 -m pip install --quiet "PyJWT[crypto]"
+          python3 ../../scripts/provision_circle_apple.py \
+            --bundle-id com.openmeerkat.circle \
+            --watch-bundle-id com.openmeerkat.circle.watchkitapp \
+            --profile-name "Meerkat Circle App Store" \
+            --cert-serial "${{ steps.apple_cert.outputs.cert_serial }}" \
+            --output-profile "$RUNNER_TEMP/meerkat_circle.mobileprovision"
+
+          PROF_UUID=$(security cms -D -i "$RUNNER_TEMP/meerkat_circle.mobileprovision" | plutil -extract UUID raw -)
+          for DIR in \
+            "$HOME/Library/MobileDevice/Provisioning Profiles" \
+            "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$DIR"
+            cp "$RUNNER_TEMP/meerkat_circle.mobileprovision" "$DIR/${PROF_UUID}.mobileprovision"
+          done
+          rm -f "$RUNNER_TEMP/meerkat_circle.mobileprovision"
+          echo "Installed iOS provisioning profile UUID: $PROF_UUID"
+      - name: Build & Sign Meerkat Circle iOS IPA
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_PROVISIONING_PROFILE_NAME: ${{ steps.asc_provision.outputs.profile_name }}
+        run: |
+          BUNDLE_ID="com.openmeerkat.circle"
+          BUNDLE_ID="$BUNDLE_ID" APPLE_TEAM_ID="$APPLE_TEAM_ID" IOS_PROVISIONING_PROFILE_NAME="$IOS_PROVISIONING_PROFILE_NAME" python3 - <<'PY'
+          import os, pathlib
+          team_id = os.environ["APPLE_TEAM_ID"]
+          prof_name = os.environ["IOS_PROVISIONING_PROFILE_NAME"].strip()
+          p = pathlib.Path("ios/Runner.xcodeproj/project.pbxproj")
+          txt = p.read_text()
+
+          ta_anchor = "97C146ED1CF9000F007C117D = {\n\t\t\t\t\t\tCreatedOnToolsVersion = 7.3.1;"
+          assert ta_anchor in txt, "Runner TargetAttributes anchor not found"
+          txt = txt.replace(
+              ta_anchor,
+              f"97C146ED1CF9000F007C117D = {{\n\t\t\t\t\t\tCreatedOnToolsVersion = 7.3.1;\n\t\t\t\t\t\tDevelopmentTeam = {team_id};\n\t\t\t\t\t\tProvisioningStyle = Manual;",
+              1,
+          )
+
+          release_anchor = "97C147071CF9000F007C117D /* Release */ = {\n\t\t\tisa = XCBuildConfiguration;\n\t\t\tbaseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;\n\t\t\tbuildSettings = {"
+          assert release_anchor in txt, "Runner Release build configuration not found"
+          signing_lines = (
+              f'\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";'
+              f'\n\t\t\t\t"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";'
+              f'\n\t\t\t\tCODE_SIGN_STYLE = Manual;'
+              f'\n\t\t\t\tDEVELOPMENT_TEAM = {team_id};'
+              f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{prof_name}";'
+          )
+          txt = txt.replace(release_anchor, release_anchor + signing_lines, 1)
+          p.write_text(txt)
+          PY
+
+          flutter build ios --release --no-codesign
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>signingCertificate</key>
+            <string>Apple Distribution</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${IOS_PROVISIONING_PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+            archive
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Runner.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath dist/ios
+      - name: Upload signed iOS IPA to Apple TestFlight (when App Store Connect app exists)
+        if: (inputs.deploy_testflight == true || startsWith(github.ref, 'refs/tags/circle-v')) && steps.asc_provision.outputs.app_exists == 'true'
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          IPA=$(ls dist/ios/*.ipa 2>/dev/null | head -n 1 || true)
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA" \
+            --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
+            --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+      - name: Summarize Apple Store Connect status
+        run: |
+          if [ "${{ steps.asc_provision.outputs.app_exists }}" != "true" ]; then
+            echo "Signed IPA built! Next step: click '+ -> New App' in App Store Connect and select Bundle ID 'com.openmeerkat.circle' (already registered), then re-run this workflow to upload to TestFlight and auto-register the 4 Circle IAP SKUs."
+          else
+            echo "Uploaded signed Meerkat Circle IPA to Apple TestFlight (App ID: ${{ steps.asc_provision.outputs.app_id }})."
+          fi
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('apps/meerkat_circle_app/dist/ios/*.ipa') != ''
+        with:
+          name: meerkat-circle-ios-ipa
+          path: apps/meerkat_circle_app/dist/ios/*.ipa
