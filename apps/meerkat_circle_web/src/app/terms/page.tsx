@@ -41,7 +41,8 @@ export default function TermsOfServicePage() {
           </h1>
           <p className="text-sm leading-relaxed text-slate-300">
             Welcome to Meerkat Circle (operated by OpenMeerkat at{" "}
-            <span className="text-slate-100">circle.openmeerkat.com</span> and on iOS, Android, and
+            <span className="text-slate-100">meerkatcircle.app</span> and{" "}
+            <span className="text-slate-100">meerkatcircle.com</span> and on iOS, Android, and
             desktop). By creating an account or joining a Circle, you agree to these simple, fair
             terms.
           </p>

@@ -140,10 +140,11 @@ jobs:
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          APP_STORE_CONNECT_PRIVATE_KEY_PATH: ${{ format('{0}/.appstoreconnect/private_keys/AuthKey_{1}.p8', env.HOME, secrets.APP_STORE_CONNECT_API_KEY_ID) }}
         run: |
-          python3 -m pip install --quiet "PyJWT[crypto]"
-          python3 ../../scripts/provision_circle_apple.py \
+          export APP_STORE_CONNECT_PRIVATE_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8"
+          python3 -m venv "$RUNNER_TEMP/asc-venv"
+          "$RUNNER_TEMP/asc-venv/bin/pip" install --quiet "PyJWT[crypto]"
+          "$RUNNER_TEMP/asc-venv/bin/python" ../../scripts/provision_circle_apple.py \
             --bundle-id com.openmeerkat.circle \
             --watch-bundle-id com.openmeerkat.circle.watchkitapp \
             --profile-name "Meerkat Circle App Store" \

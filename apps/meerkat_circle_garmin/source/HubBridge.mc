@@ -15,7 +15,7 @@ class HubBridge {
         if (u instanceof String && u.length() > 8) {
             return u;
         }
-        return "https://app.openmeerkat.com";
+        return "https://meerkatcircle.app";
     }
 
     function getToken() as String {

@@ -22,8 +22,15 @@
 	}
 }
 
-{$CIRCLE_DOMAIN:circle.openmeerkat.com} {
+{$CIRCLE_DOMAIN:circle.openmeerkat.com}, meerkatcircle.app {
 	encode zstd gzip
+
+	@downloads path /downloads/*
+	handle @downloads {
+		uri strip_prefix /downloads
+		root * /srv/downloads
+		file_server
+	}
 
 	@api path /api/* /ws/*
 	handle @api {
@@ -44,4 +51,8 @@
 		-Server
 		-X-Powered-By
 	}
+}
+
+meerkatcircle.com, www.meerkatcircle.com, www.meerkatcircle.app {
+	redir https://meerkatcircle.app{uri} permanent
 }

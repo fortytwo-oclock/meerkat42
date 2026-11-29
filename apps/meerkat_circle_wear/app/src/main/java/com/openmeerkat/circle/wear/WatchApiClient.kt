@@ -19,7 +19,7 @@ data class WatchConfig(
     val isPaired: Boolean get() = checkinToken.isNotBlank()
 
     companion object {
-        const val DEFAULT_HUB_URL = "https://app.openmeerkat.com"
+        const val DEFAULT_HUB_URL = "https://meerkatcircle.app"
         private const val PREFS = "meerkat_circle_wear"
 
         fun load(ctx: Context): WatchConfig {

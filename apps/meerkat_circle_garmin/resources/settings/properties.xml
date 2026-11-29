@@ -1,5 +1,5 @@
 <properties>
-    <property id="hubUrl" type="string">https://app.openmeerkat.com</property>
+    <property id="hubUrl" type="string">https://meerkatcircle.app</property>
     <property id="pairCode" type="string"></property>
     <property id="watchToken" type="string"></property>
     <property id="circleName" type="string">Meerkat Circle</property>

@@ -1,7 +1,7 @@
 import Foundation
 
 struct WatchCredentials: Codable {
-    var hubUrl: String = "https://app.openmeerkat.com"
+    var hubUrl: String = "https://meerkatcircle.app"
     var checkinToken: String = ""
     var watchId: String = ""
     var label: String = "Apple Watch"
@@ -91,7 +91,7 @@ final class WatchHubClient {
         UserDefaults.standard.removeObject(forKey: defaultsKey)
     }
 
-    func pairWithCode(_ code: String, hubUrl: String = "https://app.openmeerkat.com") async throws -> WatchCredentials {
+    func pairWithCode(_ code: String, hubUrl: String = "https://meerkatcircle.app") async throws -> WatchCredentials {
         let clean = code.uppercased().filter { $0.isLetter || $0.isNumber }
         let payload: [String: Any] = [
             "code": clean,

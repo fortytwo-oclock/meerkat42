@@ -12,10 +12,10 @@ Use these copy-paste values for the one-time app shell creation in **App Store C
 - **Bundle ID / Package Name:** `com.openmeerkat.circle`
 - **SKU (Apple):** `COM_OPENMEERKAT_CIRCLE`
 - **Primary Category:** `Navigation` (or `Social Networking`) · **Secondary:** `Lifestyle`
-- **Marketing / Website URL:** `https://circle.openmeerkat.com`
-- **Privacy Policy URL:** `https://circle.openmeerkat.com/privacy`
-- **Terms of Service URL:** `https://circle.openmeerkat.com/terms`
-- **Support URL:** `https://circle.openmeerkat.com`
+- **Marketing / Website URL:** `https://meerkatcircle.com` (redirects cleanly to `https://meerkatcircle.app`)
+- **Privacy Policy URL:** `https://meerkatcircle.app/privacy`
+- **Terms of Service URL:** `https://meerkatcircle.app/terms`
+- **Support URL:** `https://meerkatcircle.app`
 - **Support Email:** `support@openmeerkat.com`
 
 ### Full Description

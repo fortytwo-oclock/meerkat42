@@ -53,8 +53,9 @@ services:
       AUTO_MIGRATE: "false"
       BACKGROUND_WORKERS_ENABLED: "false"
       REDIS_URL: redis://redis:6379/0
-      CORS_ORIGINS: https://${DOMAIN:?set DOMAIN},https://${CIRCLE_DOMAIN:-circle.openmeerkat.com}
-      CIRCLE_APP_URL: https://${CIRCLE_DOMAIN:-circle.openmeerkat.com}
+      CORS_ORIGINS: https://${DOMAIN:?set DOMAIN},https://${CIRCLE_DOMAIN:-circle.openmeerkat.com},https://meerkatcircle.app,https://www.meerkatcircle.app,https://meerkatcircle.com,https://www.meerkatcircle.com
+      CIRCLE_APP_URL: ${CIRCLE_APP_URL:-https://meerkatcircle.app}
+      CIRCLE_CLERK_AUTH_URL: ${CIRCLE_CLERK_AUTH_URL:-https://circle.openmeerkat.com}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN}
       PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}

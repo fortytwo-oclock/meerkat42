@@ -1669,7 +1669,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
   void _copyInviteMessage(CircleDetail circle) {
     final text =
         'Join our private "${circle.name}" family map on Meerkat Circle — it is completely free for you! '
-        'Open https://circle.openmeerkat.com/join?code=${circle.inviteCode} or enter code ${circle.inviteCode}.';
+        'Open https://meerkatcircle.app/join?code=${circle.inviteCode} or enter code ${circle.inviteCode}.';
     Clipboard.setData(ClipboardData(text: text));
     _toast('Copied ready-to-text invite message! Paste it in Messages or WhatsApp.');
   }
@@ -1902,7 +1902,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
                   TextButton(
                     onPressed: () => unawaited(
                       NativeAuthBrowser.openUrl(
-                        url: 'https://circle.openmeerkat.com/privacy',
+                        url: 'https://meerkatcircle.app/privacy',
                       ),
                     ),
                     child: const Text(
@@ -1913,7 +1913,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
                   TextButton(
                     onPressed: () => unawaited(
                       NativeAuthBrowser.openUrl(
-                        url: 'https://circle.openmeerkat.com/terms',
+                        url: 'https://meerkatcircle.app/terms',
                       ),
                     ),
                     child: const Text(
@@ -2891,7 +2891,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () => unawaited(
                   NativeAuthBrowser.openUrl(
-                    url: 'https://circle.openmeerkat.com/privacy',
+                    url: 'https://meerkatcircle.app/privacy',
                   ),
                 ),
               ),
@@ -2907,7 +2907,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () => unawaited(
                   NativeAuthBrowser.openUrl(
-                    url: 'https://circle.openmeerkat.com/terms',
+                    url: 'https://meerkatcircle.app/terms',
                   ),
                 ),
               ),

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-const String kDefaultHubUrl = 'https://app.openmeerkat.com';
+const String kDefaultHubUrl = 'https://meerkatcircle.app';
 const String kClerkProductionUrl = 'https://clerk.openmeerkat.com';
 const String kOpenFreeMapLibertyStyle = 'https://tiles.openfreemap.org/styles/liberty';
 const String kOpenFreeMapFiordStyle = 'https://tiles.openfreemap.org/styles/fiord';

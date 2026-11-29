@@ -286,6 +286,7 @@ class MobileAuthStartRequest(BaseModel):
     platform: str | None = Field(default=None, max_length=40)
     app: str | None = Field(default=None, max_length=32)
     callback_scheme: str | None = Field(default=None, max_length=32)
+    web_return_url: str | None = Field(default=None, max_length=512)
 
 
 class MobileAuthCompleteRequest(BaseModel):
@@ -589,6 +590,34 @@ async def exchange_clerk_session(
 
 
 _ALLOWED_MOBILE_CALLBACK_SCHEMES = {"meerkat42", "meerkatcircle"}
+_ALLOWED_WEB_SSO_HOSTS = {
+    "meerkatcircle.app",
+    "www.meerkatcircle.app",
+    "meerkatcircle.com",
+    "www.meerkatcircle.com",
+    "circle.openmeerkat.com",
+    "app.openmeerkat.com",
+    "localhost",
+    "127.0.0.1",
+}
+
+
+def _sanitize_web_return_url(raw: str | None) -> str:
+    if not raw:
+        return ""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(raw.strip())
+    host = (parsed.hostname or "").lower()
+    if host not in _ALLOWED_WEB_SSO_HOSTS:
+        return ""
+    if parsed.scheme == "http" and host not in {"localhost", "127.0.0.1"}:
+        return ""
+    if parsed.scheme not in {"https", "http"}:
+        return ""
+    path = parsed.path or "/"
+    netloc = parsed.netloc
+    return f"{parsed.scheme}://{netloc}{path}"
 
 
 def _resolve_mobile_auth_target(body: MobileAuthStartRequest | None) -> tuple[str, str]:
@@ -609,7 +638,7 @@ async def start_mobile_browser_auth(
     request: Request,
     body: MobileAuthStartRequest | None = None,
 ) -> dict:
-    """Create a short-lived browser handoff session for native mobile/desktop Clerk sign-in."""
+    """Create a short-lived browser handoff session for native mobile/desktop/web Clerk sign-in."""
     from hub.clerk_auth import is_clerk_configured
 
     settings = get_settings()
@@ -623,6 +652,7 @@ async def start_mobile_browser_auth(
     poll_token = secrets.token_urlsafe(32)
     poll_hash = hashlib.sha256(poll_token.encode("utf-8")).hexdigest()
     app_name, callback_scheme = _resolve_mobile_auth_target(body)
+    web_return_url = _sanitize_web_return_url(body.web_return_url if body else None)
 
     await _mobile_auth_store_put(
         state,
@@ -633,14 +663,19 @@ async def start_mobile_browser_auth(
             "platform": (body.platform if body else None) or "",
             "app": app_name,
             "callback_scheme": callback_scheme,
+            "web_return_url": web_return_url,
         },
         _MOBILE_AUTH_TTL_PENDING,
         settings,
     )
 
+    # Always serve the Clerk Sign-In bridge from a first-party openmeerkat.com host
     base = (
-        (settings.circle_app_url if app_name == "circle" and settings.circle_app_url else "")
-        or settings.cloud_primary_url
+        (
+            (settings.circle_clerk_auth_url or settings.cloud_primary_url)
+            if app_name == "circle"
+            else settings.cloud_primary_url
+        )
         or str(request.base_url)
     ).rstrip("/")
     app_qs = "&app=circle" if app_name == "circle" else ""
@@ -661,7 +696,7 @@ async def complete_mobile_browser_auth(
     background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Complete a pending mobile browser handoff using a verified Clerk session JWT."""
+    """Complete a pending mobile/web browser handoff using a verified Clerk session JWT."""
     settings = get_settings()
     pending = await _mobile_auth_store_get(body.state, settings)
     if pending is None:
@@ -688,6 +723,7 @@ async def complete_mobile_browser_auth(
     callback_scheme = str(pending.get("callback_scheme") or "meerkat42").strip().lower()
     if callback_scheme not in _ALLOWED_MOBILE_CALLBACK_SCHEMES:
         callback_scheme = "meerkat42"
+    web_return_url = _sanitize_web_return_url(pending.get("web_return_url"))
     exchanged = await _exchange_clerk_jwt_for_session(
         raw_jwt=raw_jwt,
         session=session,
@@ -710,12 +746,18 @@ async def complete_mobile_browser_auth(
         settings,
     )
 
+    if web_return_url:
+        sep = "&" if "?" in web_return_url else "?"
+        redirect_url = f"{web_return_url}{sep}auth_state={body.state}"
+    else:
+        redirect_url = f"{callback_scheme}://auth?state={body.state}"
+
     return {
         "ok": True,
         "email": exchanged["email"],
         "display_name": exchanged["display_name"],
         "tenant": exchanged["tenant"],
-        "redirect_url": f"{callback_scheme}://auth?state={body.state}",
+        "redirect_url": redirect_url,
     }
 
 

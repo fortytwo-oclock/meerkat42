@@ -137,7 +137,8 @@ class Settings(BaseSettings):
     # maps "<slug>.openmeerkat.com" to Tenant.slug). Empty = single-host mode.
     cloud_base_domain: str = ""
     cloud_primary_url: str = "https://app.openmeerkat.com"
-    circle_app_url: str = "https://circle.openmeerkat.com"
+    circle_app_url: str = "https://meerkatcircle.app"
+    circle_clerk_auth_url: str = "https://circle.openmeerkat.com"
     stripe_family_circle_product_id: str = ""
     stripe_family_circle_monthly_price_id: str = ""
     stripe_family_circle_yearly_price_id: str = ""

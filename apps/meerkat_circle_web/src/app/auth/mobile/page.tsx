@@ -77,7 +77,9 @@ function MobileAuthContent() {
               href={done.redirectUrl}
               className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-semibold text-slate-950 hover:bg-emerald-400"
             >
-              Open Meerkat Circle App
+              {done.redirectUrl.startsWith("https://") || done.redirectUrl.startsWith("http://")
+                ? "Continue to Meerkat Circle"
+                : "Open Meerkat Circle App"}
               <ExternalLink className="h-4 w-4" />
             </a>
           </div>
