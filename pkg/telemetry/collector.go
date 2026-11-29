@@ -34,6 +34,7 @@ type Collector struct {
 	lastDiskAt   time.Time
 	imageUpdates *imageUpdateChecker
 	proxmox      *proxmox.Client
+	plugins      *PluginRunner
 }
 
 type cpuSnapshot struct {
@@ -91,6 +92,7 @@ func NewCollector(proxmoxClients ...*proxmox.Client) *Collector {
 		lastDisk:     make(map[string]diskSnapshot),
 		imageUpdates: newImageUpdateCheckerFromEnv(),
 		proxmox:      proxmoxClient,
+		plugins:      NewPluginRunner(""),
 	}
 }
 
@@ -163,6 +165,11 @@ func (c *Collector) CollectMetrics(nodeID string) (*NodeTelemetry, error) {
 	}
 	for k, v := range ioMetrics {
 		dynamicMetrics[k] = v
+	}
+	if c.plugins != nil {
+		for k, v := range c.plugins.Collect(time.Now()) {
+			dynamicMetrics[k] = v
+		}
 	}
 
 	return &NodeTelemetry{

@@ -12,6 +12,7 @@ from hub.models.enterprise import GeofenceZone, PushDevice
 from hub.models.license import LicenseRecord
 from hub.models.metric import MetricPoint, MetricRollup
 from hub.models.node import ClientGroup, Node
+from hub.models.plugin import InstalledPlugin
 from hub.models.remote import AuditEvent, RemoteCommand
 from hub.models.tenant import Tenant, TenantSettings
 from hub.models.vault import ConfigBackup
@@ -21,6 +22,7 @@ __all__ = [
     "TenantSettings",
     "ClientGroup",
     "Node",
+    "InstalledPlugin",
     "RemoteCommand",
     "AuditEvent",
     "LicenseRecord",

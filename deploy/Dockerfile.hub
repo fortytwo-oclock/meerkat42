@@ -9,6 +9,7 @@ COPY hub/requirements.txt /app/hub/requirements.txt
 RUN pip install --no-cache-dir -r /app/hub/requirements.txt
 
 COPY hub/ /app/hub/
+COPY plugins/ /app/plugins/
 COPY alembic.ini /app/alembic.ini
 
 RUN mkdir -p /app/data

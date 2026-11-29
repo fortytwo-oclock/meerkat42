@@ -143,6 +143,56 @@ object BackgroundMonitorStore {
         return best
     }
 
+    @SuppressLint("MissingPermission")
+    fun freshLocationOrCached(context: Context): Location? {
+        if (!hasLocationPermission(context)) return null
+        val lm = context.applicationContext.getSystemService(Context.LOCATION_SERVICE)
+            as? LocationManager ?: return null
+        val cached = bestLastKnownLocation(context)
+        // If we already have a very fresh fix (< 2 minutes old), use it immediately to save battery.
+        if (cached != null && (System.currentTimeMillis() - cached.time) < 120_000L) {
+            return cached
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val providers = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                providers.add(LocationManager.FUSED_PROVIDER)
+            }
+            providers.add(LocationManager.NETWORK_PROVIDER)
+            providers.add(LocationManager.GPS_PROVIDER)
+            for (provider in providers) {
+                val enabled = try {
+                    lm.isProviderEnabled(provider)
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!enabled) continue
+                val latch = java.util.concurrent.CountDownLatch(1)
+                var fresh: Location? = null
+                val cancel = android.os.CancellationSignal()
+                try {
+                    lm.getCurrentLocation(
+                        provider,
+                        cancel,
+                        context.applicationContext.mainExecutor
+                    ) { loc ->
+                        fresh = loc
+                        latch.countDown()
+                    }
+                    if (!latch.await(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                        cancel.cancel()
+                    }
+                } catch (_: Throwable) {
+                    cancel.cancel()
+                }
+                if (fresh != null) {
+                    return fresh
+                }
+            }
+        }
+        return cached
+    }
+
     fun sendCheckinAsync(
         context: Context,
         source: String,
@@ -182,7 +232,7 @@ object BackgroundMonitorStore {
                 put("battery_pct", battPct)
             }
             if (p.getBoolean(KEY_INCLUDE_LOCATION, false)) {
-                val loc = bestLastKnownLocation(context)
+                val loc = freshLocationOrCached(context)
                 if (loc != null) {
                     val locJson = JSONObject().apply {
                         put("lat", loc.latitude)

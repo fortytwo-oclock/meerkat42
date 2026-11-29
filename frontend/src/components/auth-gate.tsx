@@ -303,6 +303,20 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 </Link>
                 <span>·</span>
                 <Link
+                  href="/map"
+                  className={`hover:text-foreground ${pathname === "/map" ? "font-medium text-foreground" : ""}`}
+                >
+                  Geo Map
+                </Link>
+                <span>·</span>
+                <Link
+                  href="/marketplace"
+                  className={`hover:text-foreground ${pathname === "/marketplace" ? "font-medium text-foreground" : ""}`}
+                >
+                  Marketplace
+                </Link>
+                <span>·</span>
+                <Link
                   href="/settings"
                   className={`hover:text-foreground ${pathname === "/settings" ? "font-medium text-foreground" : ""}`}
                 >

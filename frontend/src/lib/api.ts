@@ -886,7 +886,111 @@ export const api = {
       total: number;
       current_location: DeviceLocation | null;
     }>(`/api/v1/location/history/${encodeURIComponent(nodeId)}?hours=${hours}`),
+
+  marketplacePlugins: (params?: {
+    category?: string;
+    platform?: string;
+    q?: string;
+    installed_only?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.category && params.category !== "all") qs.set("category", params.category);
+    if (params?.platform && params.platform !== "all") qs.set("platform", params.platform);
+    if (params?.q) qs.set("q", params.q);
+    if (params?.installed_only) qs.set("installed_only", "true");
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return j<MarketplaceCatalogResponse>(`/api/v1/marketplace/plugins${suffix}`);
+  },
+
+  installMarketplacePlugin: (slug: string, config: Record<string, string>, enabled = true) =>
+    j<{
+      ok: boolean;
+      slug: string;
+      installed: boolean;
+      config: Record<string, string>;
+      install: MarketplaceInstallCommands;
+    }>(`/api/v1/marketplace/plugins/${encodeURIComponent(slug)}/install`, {
+      method: "POST",
+      body: JSON.stringify({ config, enabled }),
+    }),
+
+  uninstallMarketplacePlugin: (slug: string) =>
+    j<{ ok: boolean; slug: string; installed: boolean }>(
+      `/api/v1/marketplace/plugins/${encodeURIComponent(slug)}/install`,
+      { method: "DELETE" },
+    ),
+
+  importCustomPlugin: (body: {
+    slug: string;
+    name: string;
+    tagline: string;
+    description?: string;
+    category?: string;
+    license?: string;
+    platforms?: string[];
+    interval_sec?: number;
+    collector: Record<string, unknown>;
+    config?: Record<string, string>;
+    source_url?: string;
+  }) =>
+    j<{
+      ok: boolean;
+      slug: string;
+      installed: boolean;
+      install: MarketplaceInstallCommands;
+    }>(`/api/v1/marketplace/custom`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
+
+export interface MarketplaceInstallCommands {
+  linux_macos: string;
+  windows_powershell: string;
+  quick_curl: string;
+  manifest_json: string;
+}
+
+export interface MarketplacePlugin {
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  category: string;
+  author: string;
+  license: string;
+  version: string;
+  platforms: string[];
+  tags: string[];
+  interval_sec: number;
+  collector: Record<string, unknown>;
+  config_fields: { key: string; label: string; default?: string; placeholder?: string }[];
+  metrics: { key: string; label: string; unit?: string }[];
+  recommended_alerts: {
+    name: string;
+    metric: string;
+    operator: string;
+    threshold: number;
+    duration_sec: number;
+    severity: string;
+  }[];
+  source_url?: string;
+  source: "registry" | "custom";
+  installed: boolean;
+  installed_config: Record<string, string>;
+  installed_at?: string | null;
+  install: MarketplaceInstallCommands;
+}
+
+export interface MarketplaceCatalogResponse {
+  registry_name: string;
+  repository: string;
+  license: string;
+  total: number;
+  installed_count: number;
+  categories: Record<string, number>;
+  plugins: MarketplacePlugin[];
+}
 
 export function wsUrl(path: string): string {
   if (typeof window === "undefined") return "";

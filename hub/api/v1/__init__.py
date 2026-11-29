@@ -16,6 +16,7 @@ from hub.api.v1 import (
     licenses,
     location,
     map_tiles,
+    marketplace,
     mcp,
     metrics,
     migration,
@@ -36,6 +37,7 @@ api_router.include_router(groups.router, tags=["groups"])
 api_router.include_router(nodes.router, tags=["nodes"])
 api_router.include_router(location.router, tags=["location"])
 api_router.include_router(map_tiles.router, tags=["map-tiles"])
+api_router.include_router(marketplace.router, tags=["marketplace"])
 api_router.include_router(alerts.router, tags=["alerts"])
 api_router.include_router(agent_tokens.router, tags=["agent-tokens"])
 api_router.include_router(channels.router, tags=["channels"])

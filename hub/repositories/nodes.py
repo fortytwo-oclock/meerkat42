@@ -325,9 +325,12 @@ async def record_telemetry(
 
 async def mark_stale_nodes(session: AsyncSession) -> list[Node]:
     """Transition ONLINE -> STALE -> OFFLINE by last_seen age. Returns nodes that changed."""
+    settings = get_settings()
     now = datetime.now(timezone.utc)
-    stale_cut = now - timedelta(seconds=_settings.node_stale_seconds)
-    offline_cut = now - timedelta(seconds=_settings.node_offline_seconds)
+    server_stale_cut = now - timedelta(seconds=settings.node_stale_seconds)
+    server_offline_cut = now - timedelta(seconds=settings.node_offline_seconds)
+    mobile_stale_cut = now - timedelta(seconds=settings.mobile_stale_seconds)
+    mobile_offline_cut = now - timedelta(seconds=settings.mobile_offline_seconds)
     changed: list[Node] = []
     rows = await session.execute(select(Node))
     for node in rows.scalars():
@@ -336,6 +339,11 @@ async def mark_stale_nodes(session: AsyncSession) -> list[Node]:
         last = node.last_seen
         if last.tzinfo is None:
             last = last.replace(tzinfo=timezone.utc)
+        device_class = str(getattr(node.device_class, "value", node.device_class) or "").lower()
+        platform = str(node.platform or "").lower()
+        is_mobile = device_class == "mobile" or platform in {"android", "ios"}
+        stale_cut = mobile_stale_cut if is_mobile else server_stale_cut
+        offline_cut = mobile_offline_cut if is_mobile else server_offline_cut
         prev = node.status
         if last < offline_cut:
             node.status = NodeStatus.OFFLINE

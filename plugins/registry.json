@@ -1,0 +1,554 @@
+{
+  "schema_version": "1.0",
+  "registry_name": "OpenMeerkat Open-Source Plugin Registry",
+  "repository": "https://github.com/fortytwo-oclock/meerkat42",
+  "license": "MIT",
+  "plugins": [
+    {
+      "slug": "nvidia-gpu",
+      "name": "NVIDIA GPU & AI Rig",
+      "tagline": "Track GPU temperature, utilization, VRAM usage, and wattage via nvidia-smi.",
+      "description": "Monitors NVIDIA GPUs on Linux and Windows servers, workstations, and local AI rigs. Emits per-card temperature, core utilization, VRAM used/total MB, and power draw directly into Metric Explorer and Alert Rules.",
+      "category": "ai-gpu",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "windows"],
+      "tags": ["gpu", "nvidia", "ai", "cuda", "workstation", "server"],
+      "interval_sec": 15,
+      "collector": {
+        "type": "exec",
+        "command": [
+          "sh",
+          "-c",
+          "nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits | awk -F', *' 'NR==1{printf \"{\\\"temp_c\\\":%s,\\\"util_pct\\\":%s,\\\"vram_used_mb\\\":%s,\\\"vram_total_mb\\\":%s,\\\"power_w\\\":%s}\\n\",$1,$2,$3,$4,$5}'"
+        ]
+      },
+      "config_fields": [],
+      "metrics": [
+        { "key": "plugin.nvidia-gpu.temp_c", "label": "GPU Temperature", "unit": "°C" },
+        { "key": "plugin.nvidia-gpu.util_pct", "label": "GPU Utilization", "unit": "%" },
+        { "key": "plugin.nvidia-gpu.vram_used_mb", "label": "VRAM Used", "unit": "MB" },
+        { "key": "plugin.nvidia-gpu.vram_total_mb", "label": "VRAM Total", "unit": "MB" },
+        { "key": "plugin.nvidia-gpu.power_w", "label": "Power Draw", "unit": "W" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "NVIDIA GPU Overheating",
+          "metric": "plugin.nvidia-gpu.temp_c",
+          "operator": ">",
+          "threshold": 85,
+          "duration_sec": 60,
+          "severity": "HIGH"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "ollama-ai",
+      "name": "Ollama Local LLM Server",
+      "tagline": "Monitor loaded models, API health, and inference endpoint latency.",
+      "description": "Polls the local Ollama HTTP API (/api/ps) with zero external dependencies across Linux, macOS, and Windows. Tracks availability, loaded model count, and endpoint response time.",
+      "category": "ai-gpu",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "windows", "docker"],
+      "tags": ["ollama", "llm", "ai", "inference", "http"],
+      "interval_sec": 30,
+      "collector": {
+        "type": "http_json",
+        "url": "{{base_url}}/api/ps",
+        "extract": {
+          "models_loaded": "models.#"
+        }
+      },
+      "config_fields": [
+        {
+          "key": "base_url",
+          "label": "Ollama API URL",
+          "default": "http://127.0.0.1:11434",
+          "placeholder": "http://127.0.0.1:11434"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.ollama-ai.up", "label": "API Reachable", "unit": "0/1" },
+        { "key": "plugin.ollama-ai.latency_ms", "label": "API Latency", "unit": "ms" },
+        { "key": "plugin.ollama-ai.models_loaded", "label": "Loaded Models", "unit": "count" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "Ollama Server Unreachable",
+          "metric": "plugin.ollama-ai.up",
+          "operator": "<",
+          "threshold": 1,
+          "duration_sec": 60,
+          "severity": "HIGH"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "ssl-cert-expiry",
+      "name": "SSL / TLS Certificate Expiry",
+      "tagline": "Watch HTTPS endpoints and alert weeks before any TLS certificate expires.",
+      "description": "Performs a native Go TLS handshake against any public or internal hostname and reports exact days until certificate expiration plus TCP/TLS handshake latency.",
+      "category": "security",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "windows"],
+      "tags": ["ssl", "tls", "certificates", "https", "security"],
+      "interval_sec": 300,
+      "collector": {
+        "type": "tcp_tls",
+        "address": "{{host}}:{{port}}",
+        "tls": true,
+        "server_name": "{{host}}"
+      },
+      "config_fields": [
+        {
+          "key": "host",
+          "label": "Target Hostname",
+          "default": "app.openmeerkat.com",
+          "placeholder": "yourdomain.com"
+        },
+        {
+          "key": "port",
+          "label": "Port",
+          "default": "443",
+          "placeholder": "443"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.ssl-cert-expiry.up", "label": "Endpoint Up", "unit": "0/1" },
+        { "key": "plugin.ssl-cert-expiry.latency_ms", "label": "TLS Handshake", "unit": "ms" },
+        { "key": "plugin.ssl-cert-expiry.cert_days_remaining", "label": "Days Until Expiry", "unit": "days" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "TLS Certificate Expiring Soon (<14 days)",
+          "metric": "plugin.ssl-cert-expiry.cert_days_remaining",
+          "operator": "<",
+          "threshold": 14,
+          "duration_sec": 300,
+          "severity": "HIGH"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "postgres-health",
+      "name": "PostgreSQL Database",
+      "tagline": "Active connections, cache hit ratio, database size, and deadlock counter.",
+      "description": "Lightweight PostgreSQL collector using psql. Tracks active/idle connections, shared buffer cache hit ratio, database footprint in MB, and deadlock counters.",
+      "category": "databases",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "docker"],
+      "tags": ["postgres", "postgresql", "database", "sql"],
+      "interval_sec": 30,
+      "collector": {
+        "type": "exec",
+        "command": [
+          "sh",
+          "-c",
+          "psql \"{{dsn}}\" -Atc \"SELECT json_build_object('connections_active', (SELECT count(*) FROM pg_stat_activity WHERE state='active'), 'connections_total', (SELECT count(*) FROM pg_stat_activity), 'db_size_mb', round((pg_database_size(current_database())/1048576.0)::numeric, 2), 'cache_hit_pct', COALESCE((SELECT round((100.0*sum(blks_hit)/NULLIF(sum(blks_hit+blks_read),0))::numeric,2) FROM pg_stat_database WHERE datname=current_database()), 100));\""
+        ]
+      },
+      "config_fields": [
+        {
+          "key": "dsn",
+          "label": "PostgreSQL Connection URI",
+          "default": "postgresql://postgres@127.0.0.1:5432/postgres",
+          "placeholder": "postgresql://user:pass@127.0.0.1:5432/dbname"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.postgres-health.connections_active", "label": "Active Connections", "unit": "count" },
+        { "key": "plugin.postgres-health.connections_total", "label": "Total Connections", "unit": "count" },
+        { "key": "plugin.postgres-health.db_size_mb", "label": "Database Size", "unit": "MB" },
+        { "key": "plugin.postgres-health.cache_hit_pct", "label": "Cache Hit Ratio", "unit": "%" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "PostgreSQL Low Cache Hit Ratio",
+          "metric": "plugin.postgres-health.cache_hit_pct",
+          "operator": "<",
+          "threshold": 90,
+          "duration_sec": 180,
+          "severity": "MEDIUM"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "redis-health",
+      "name": "Redis / Valkey Cache",
+      "tagline": "Connected clients, used memory MB, ops/sec, and evicted keys.",
+      "description": "Collects real-time health counters from Redis or Valkey via redis-cli INFO so you catch memory pressure and eviction spikes before queues stall.",
+      "category": "databases",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "docker"],
+      "tags": ["redis", "valkey", "cache", "queue", "database"],
+      "interval_sec": 30,
+      "collector": {
+        "type": "exec",
+        "command": [
+          "sh",
+          "-c",
+          "redis-cli -u \"{{redis_url}}\" INFO | awk -F: '/^connected_clients:/{c=$2}/^used_memory:/{m=$2/1048576}/^instantaneous_ops_per_sec:/{o=$2}/^evicted_keys:/{e=$2} END{printf \"{\\\"connected_clients\\\":%d,\\\"used_memory_mb\\\":%.2f,\\\"ops_per_sec\\\":%d,\\\"evicted_keys\\\":%d}\\n\",c,m,o,e}'"
+        ]
+      },
+      "config_fields": [
+        {
+          "key": "redis_url",
+          "label": "Redis URL",
+          "default": "redis://127.0.0.1:6379/0",
+          "placeholder": "redis://127.0.0.1:6379/0"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.redis-health.connected_clients", "label": "Connected Clients", "unit": "count" },
+        { "key": "plugin.redis-health.used_memory_mb", "label": "Memory Used", "unit": "MB" },
+        { "key": "plugin.redis-health.ops_per_sec", "label": "Ops / Sec", "unit": "ops/s" },
+        { "key": "plugin.redis-health.evicted_keys", "label": "Evicted Keys", "unit": "count" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "Redis Evicting Keys",
+          "metric": "plugin.redis-health.evicted_keys",
+          "operator": ">",
+          "threshold": 100,
+          "duration_sec": 120,
+          "severity": "HIGH"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "systemd-services",
+      "name": "Linux systemd Services Watch",
+      "tagline": "Count failed systemd units and verify critical daemons stay running.",
+      "description": "Queries systemd on any Linux server or SBC to report total failed units and whether your target service (e.g. nginx, caddy, docker, sshd) is active.",
+      "category": "servers",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux"],
+      "tags": ["systemd", "linux", "services", "daemons", "servers"],
+      "interval_sec": 30,
+      "collector": {
+        "type": "exec",
+        "command": [
+          "sh",
+          "-c",
+          "failed=$(systemctl --failed --no-legend --plain 2>/dev/null | wc -l); svc=0; systemctl is-active --quiet \"{{service_name}}\" && svc=1; printf '{\"failed_units\":%d,\"target_service_up\":%d}\\n' \"$failed\" \"$svc\""
+        ]
+      },
+      "config_fields": [
+        {
+          "key": "service_name",
+          "label": "Target systemd Service",
+          "default": "docker",
+          "placeholder": "nginx, caddy, docker, postgresql"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.systemd-services.failed_units", "label": "Failed systemd Units", "unit": "count" },
+        { "key": "plugin.systemd-services.target_service_up", "label": "Target Service Active", "unit": "0/1" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "Linux systemd Failed Units Detected",
+          "metric": "plugin.systemd-services.failed_units",
+          "operator": ">",
+          "threshold": 0,
+          "duration_sec": 60,
+          "severity": "HIGH"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "nginx-caddy-http",
+      "name": "Web / Reverse Proxy HTTP Health",
+      "tagline": "Probe any Nginx, Caddy, Traefik, or app /health endpoint with latency.",
+      "description": "Zero-dependency cross-platform HTTP health probe built into the OpenMeerkat Edge Agent. Reports status code, availability (0/1), and response time in milliseconds.",
+      "category": "servers",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "windows", "docker"],
+      "tags": ["http", "nginx", "caddy", "traefik", "uptime", "website"],
+      "interval_sec": 30,
+      "collector": {
+        "type": "http_json",
+        "url": "{{health_url}}",
+        "extract": {}
+      },
+      "config_fields": [
+        {
+          "key": "health_url",
+          "label": "Health Endpoint URL",
+          "default": "http://127.0.0.1:8080/health",
+          "placeholder": "https://yourdomain.com/health"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.nginx-caddy-http.up", "label": "Endpoint Up", "unit": "0/1" },
+        { "key": "plugin.nginx-caddy-http.status_code", "label": "HTTP Status", "unit": "code" },
+        { "key": "plugin.nginx-caddy-http.latency_ms", "label": "Response Latency", "unit": "ms" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "HTTP Health Endpoint Down",
+          "metric": "plugin.nginx-caddy-http.up",
+          "operator": "<",
+          "threshold": 1,
+          "duration_sec": 60,
+          "severity": "CRITICAL"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "tailscale-mesh",
+      "name": "Tailscale / Mesh VPN",
+      "tagline": "Monitor tunnel state, online mesh peers, and total tailnet devices.",
+      "description": "Reads local Tailscale daemon status (`tailscale status --json`) so you know immediately if a branch router, subnet relay, or exit node drops off your tailnet.",
+      "category": "networking",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "windows"],
+      "tags": ["tailscale", "wireguard", "vpn", "mesh", "networking"],
+      "interval_sec": 60,
+      "collector": {
+        "type": "exec",
+        "command": [
+          "sh",
+          "-c",
+          "tailscale status --json | python3 -c \"import sys,json; d=json.load(sys.stdin); peers=(d.get('Peer') or {}).values(); print(json.dumps({'up': 1 if d.get('BackendState')=='Running' else 0, 'peers_online': sum(1 for p in peers if p.get('Online')), 'peers_total': len(list(peers))}))\""
+        ]
+      },
+      "config_fields": [],
+      "metrics": [
+        { "key": "plugin.tailscale-mesh.up", "label": "Tailscale Running", "unit": "0/1" },
+        { "key": "plugin.tailscale-mesh.peers_online", "label": "Online Peers", "unit": "count" },
+        { "key": "plugin.tailscale-mesh.peers_total", "label": "Total Peers", "unit": "count" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "Tailscale VPN Tunnel Down",
+          "metric": "plugin.tailscale-mesh.up",
+          "operator": "<",
+          "threshold": 1,
+          "duration_sec": 60,
+          "severity": "HIGH"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "pihole-dns",
+      "name": "Pi-hole / AdGuard DNS",
+      "tagline": "DNS queries today, percentage of ads blocked, and active clients.",
+      "description": "Polls your Pi-hole summary JSON endpoint over LAN or localhost and charts DNS throughput, block percentage, and active clients alongside your router/server health.",
+      "category": "networking",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "windows", "docker"],
+      "tags": ["pihole", "dns", "adguard", "networking", "homelab"],
+      "interval_sec": 60,
+      "collector": {
+        "type": "http_json",
+        "url": "{{pihole_url}}/admin/api.php?summaryRaw",
+        "extract": {
+          "queries_today": "dns_queries_today",
+          "ads_blocked_today": "ads_blocked_today",
+          "ads_percentage": "ads_percentage_today",
+          "unique_clients": "unique_clients"
+        }
+      },
+      "config_fields": [
+        {
+          "key": "pihole_url",
+          "label": "Pi-hole Base URL",
+          "default": "http://127.0.0.1",
+          "placeholder": "http://192.168.1.2"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.pihole-dns.up", "label": "DNS API Up", "unit": "0/1" },
+        { "key": "plugin.pihole-dns.queries_today", "label": "Queries Today", "unit": "count" },
+        { "key": "plugin.pihole-dns.ads_percentage", "label": "Blocked %", "unit": "%" },
+        { "key": "plugin.pihole-dns.unique_clients", "label": "Active Clients", "unit": "count" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "Pi-hole DNS Unreachable",
+          "metric": "plugin.pihole-dns.up",
+          "operator": "<",
+          "threshold": 1,
+          "duration_sec": 60,
+          "severity": "CRITICAL"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "ups-nut-power",
+      "name": "UPS Power & Battery (NUT)",
+      "tagline": "Battery charge %, UPS load %, estimated runtime, and on-battery state.",
+      "description": "Monitors APC, CyberPower, and Eaton UPS units via Network UPS Tools (upsc) so you get instant alerts when rack power fails and battery runtime drops.",
+      "category": "homelab",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux"],
+      "tags": ["ups", "nut", "apc", "power", "battery", "homelab"],
+      "interval_sec": 30,
+      "collector": {
+        "type": "exec",
+        "command": [
+          "sh",
+          "-c",
+          "upsc \"{{ups_target}}\" 2>/dev/null | awk -F': *' '/^battery.charge:/{c=$2}/^ups.load:/{l=$2}/^battery.runtime:/{r=$2/60}/^ups.status:/{ob=($2 ~ /OB/)?1:0} END{printf \"{\\\"battery_pct\\\":%.1f,\\\"load_pct\\\":%.1f,\\\"runtime_min\\\":%.1f,\\\"on_battery\\\":%d}\\n\",c,l,r,ob}'"
+        ]
+      },
+      "config_fields": [
+        {
+          "key": "ups_target",
+          "label": "NUT UPS Target",
+          "default": "ups@localhost",
+          "placeholder": "apc@127.0.0.1"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.ups-nut-power.battery_pct", "label": "UPS Battery Charge", "unit": "%" },
+        { "key": "plugin.ups-nut-power.load_pct", "label": "UPS Load", "unit": "%" },
+        { "key": "plugin.ups-nut-power.runtime_min", "label": "Estimated Runtime", "unit": "min" },
+        { "key": "plugin.ups-nut-power.on_battery", "label": "On Battery Power", "unit": "0/1" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "UPS Switched to Battery Power",
+          "metric": "plugin.ups-nut-power.on_battery",
+          "operator": ">",
+          "threshold": 0,
+          "duration_sec": 15,
+          "severity": "CRITICAL"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "plex-jellyfin",
+      "name": "Jellyfin / Media Server",
+      "tagline": "Track active media streams, server reachability, and API latency.",
+      "description": "Polls Jellyfin (/Sessions) over HTTP JSON with your API key to chart concurrent streams and server responsiveness on your home media box.",
+      "category": "homelab",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "windows", "docker"],
+      "tags": ["jellyfin", "plex", "media", "streaming", "homelab"],
+      "interval_sec": 30,
+      "collector": {
+        "type": "http_json",
+        "url": "{{server_url}}/Sessions",
+        "headers": {
+          "X-Emby-Token": "{{api_key}}"
+        },
+        "extract": {
+          "active_sessions": "#"
+        }
+      },
+      "config_fields": [
+        {
+          "key": "server_url",
+          "label": "Jellyfin Base URL",
+          "default": "http://127.0.0.1:8096",
+          "placeholder": "http://192.168.1.10:8096"
+        },
+        {
+          "key": "api_key",
+          "label": "Jellyfin API Key",
+          "default": "",
+          "placeholder": "Paste API key from Jellyfin Dashboard"
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.plex-jellyfin.up", "label": "Media Server Up", "unit": "0/1" },
+        { "key": "plugin.plex-jellyfin.latency_ms", "label": "API Latency", "unit": "ms" },
+        { "key": "plugin.plex-jellyfin.active_sessions", "label": "Active Streams", "unit": "count" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "Media Server Offline",
+          "metric": "plugin.plex-jellyfin.up",
+          "operator": "<",
+          "threshold": 1,
+          "duration_sec": 120,
+          "severity": "MEDIUM"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    },
+    {
+      "slug": "home-assistant",
+      "name": "Home Assistant Smart Home",
+      "tagline": "Monitor Home Assistant API health, response time, and entity availability.",
+      "description": "Checks your Home Assistant instance (/api/) with a Long-Lived Access Token so you know immediately if your smart home hub goes down or slows to a crawl.",
+      "category": "homelab",
+      "author": "OpenMeerkat Community",
+      "license": "MIT",
+      "version": "1.0.0",
+      "platforms": ["linux", "macos", "windows", "docker"],
+      "tags": ["home-assistant", "iot", "smart-home", "homelab"],
+      "interval_sec": 60,
+      "collector": {
+        "type": "http_json",
+        "url": "{{ha_url}}/api/",
+        "headers": {
+          "Authorization": "Bearer {{access_token}}"
+        },
+        "extract": {}
+      },
+      "config_fields": [
+        {
+          "key": "ha_url",
+          "label": "Home Assistant URL",
+          "default": "http://homeassistant.local:8123",
+          "placeholder": "http://192.168.1.50:8123"
+        },
+        {
+          "key": "access_token",
+          "label": "Long-Lived Access Token",
+          "default": "",
+          "placeholder": "eyJhbGciOi..."
+        }
+      ],
+      "metrics": [
+        { "key": "plugin.home-assistant.up", "label": "HA API Up", "unit": "0/1" },
+        { "key": "plugin.home-assistant.latency_ms", "label": "API Latency", "unit": "ms" }
+      ],
+      "recommended_alerts": [
+        {
+          "name": "Home Assistant Unreachable",
+          "metric": "plugin.home-assistant.up",
+          "operator": "<",
+          "threshold": 1,
+          "duration_sec": 120,
+          "severity": "HIGH"
+        }
+      ],
+      "source_url": "https://github.com/fortytwo-oclock/meerkat42/tree/main/plugins"
+    }
+  ]
+}

@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # --- Liveness / watchdog -------------------------------------------
     node_stale_seconds: float = 25.0
     node_offline_seconds: float = 30.0
+    # Mobile devices (iOS BGAppRefresh / Android JobScheduler) wake every ~15-30m
+    # when the screen is locked; keep them ONLINE between scheduled check-ins.
+    mobile_stale_seconds: float = 1800.0
+    mobile_offline_seconds: float = 5400.0
     watchdog_interval_seconds: float = 5.0
 
     # --- Time-series retention & downsampling -------------------------
