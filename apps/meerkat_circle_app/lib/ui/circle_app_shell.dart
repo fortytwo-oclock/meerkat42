@@ -2799,52 +2799,82 @@ class _CircleAppShellState extends State<CircleAppShell> {
           ),
           const SizedBox(height: 8),
           for (final spec in kCirclePlans)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          spec.title,
-                          style: const TextStyle(
-                              fontSize: 17, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          _yearlyBilling
-                              ? '\$${spec.yearlyPriceUsd.toStringAsFixed(0)}/yr'
-                              : '\$${spec.monthlyPriceUsd.toStringAsFixed(2)}/mo',
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF34D399),
+            Builder(builder: (context) {
+              int rankFor(String tier) {
+                switch (tier.toLowerCase()) {
+                  case 'extended_circle':
+                  case 'team':
+                  case 'enterprise':
+                  case 'dedicated':
+                    return 2;
+                  case 'family_circle':
+                  case 'power':
+                    return 1;
+                  default:
+                    return 0;
+                }
+              }
+
+              final currentRank = rankFor(circle.planTier);
+              final specRank = rankFor(spec.tier);
+              final isCurrent = currentRank > 0 && currentRank == specRank;
+              final isIncluded = currentRank > specRank;
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            spec.title,
+                            style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.bold),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(spec.summary,
-                        style: const TextStyle(fontSize: 13, color: Colors.white70)),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: circle.planTier == spec.tier
-                          ? null
-                          : () => _upgradePlan(spec),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 13),
+                          Text(
+                            _yearlyBilling
+                                ? '\$${spec.yearlyPriceUsd.toStringAsFixed(0)}/yr'
+                                : '\$${spec.monthlyPriceUsd.toStringAsFixed(2)}/mo',
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF34D399),
+                            ),
+                          ),
+                        ],
                       ),
-                      child: Text(circle.planTier == spec.tier
-                          ? 'Your Active Plan'
-                          : 'Start 14-Day Free Trial — ${spec.title}'),
-                    ),
-                  ],
+                      const SizedBox(height: 4),
+                      Text(
+                        isIncluded
+                            ? 'Already included in your current plan.'
+                            : spec.summary,
+                        style: const TextStyle(
+                            fontSize: 13, color: Colors.white70),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: (isCurrent || isIncluded)
+                            ? null
+                            : () => _upgradePlan(spec),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 13),
+                        ),
+                        child: Text(isCurrent
+                            ? 'Your Active Plan'
+                            : isIncluded
+                                ? 'Included in Your Plan'
+                                : currentRank > 0
+                                    ? 'Upgrade to ${spec.title}'
+                                    : 'Start 14-Day Free Trial — ${spec.title}'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            }),
         ],
         const SizedBox(height: 14),
         Card(

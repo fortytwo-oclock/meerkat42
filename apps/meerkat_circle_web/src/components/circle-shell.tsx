@@ -49,7 +49,7 @@ import {
 import { DriverSafetyModal } from "@/components/driver-safety-modal";
 import { FamilyCareModal } from "@/components/family-care-modal";
 import { InviteModal } from "@/components/invite-modal";
-import { PricingCards, PricingModal } from "@/components/pricing-modal";
+import { circleTierRank, PricingCards, PricingModal } from "@/components/pricing-modal";
 import type { ActiveTrailOverlay, PlaceDraftPreview } from "@/components/circle-map";
 
 const CircleMap = dynamic(
@@ -894,13 +894,21 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
               className="flex flex-col justify-between rounded-2xl border border-slate-700/80 bg-[#0d1321] p-6"
             >
               <div className="space-y-4">
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-1 text-[11px] font-semibold text-indigo-300">
-                  <Sparkles className="h-3.5 w-3.5" /> Start Free · Upgrade Anytime
-                </div>
+                {me?.plan && me.plan.tier !== "free" ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                    <Sparkles className="h-3.5 w-3.5" /> {me.plan.title} Active · Up to{" "}
+                    {me.plan.max_members} People
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-1 text-[11px] font-semibold text-indigo-300">
+                    <Sparkles className="h-3.5 w-3.5" /> Start Free · Upgrade Anytime
+                  </div>
+                )}
                 <h2 className="text-xl font-bold text-white">Create Your Circle</h2>
                 <p className="text-xs text-slate-400">
-                  Start with a free 2-person preview, or upgrade to Family Circle (6 people, $4.99/mo)
-                  or Extended Circle (15 people, $8.99/mo).
+                  {me?.plan && me.plan.tier !== "free"
+                    ? `Your ${me.plan.title} plan is already active — invite up to ${me.plan.max_members} family members or friends for free with a 6-character code.`
+                    : "Start with a free 2-person preview, or upgrade to Family Circle (6 people, $4.99/mo) or Extended Circle (15 people, $8.99/mo)."}
                 </p>
 
                 <div>
@@ -941,13 +949,15 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
             </form>
           </div>
 
-          <div className="mt-10">
-            <PricingCards
-              plans={plans}
-              activeTier={me?.plan?.tier || "free"}
-              isAuthenticated
-            />
-          </div>
+          {circleTierRank(me?.plan?.tier) < 2 && (
+            <div className="mt-10">
+              <PricingCards
+                plans={plans}
+                activeTier={me?.plan?.tier || "free"}
+                isAuthenticated
+              />
+            </div>
+          )}
         </section>
       </main>
     );
@@ -1706,7 +1716,12 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
       {showPricingModal && (
         <PricingModal
           plans={plans}
-          activeTier={activeCircle?.plan.tier || me?.plan?.tier || "free"}
+          activeTier={
+            circleTierRank(me?.plan?.tier) >
+            circleTierRank(activeCircle?.plan.tier)
+              ? me?.plan?.tier || "free"
+              : activeCircle?.plan.tier || me?.plan?.tier || "free"
+          }
           circleId={activeCircle?.id}
           isAuthenticated
           onClose={() => setShowPricingModal(false)}

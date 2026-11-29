@@ -14,15 +14,45 @@ import { PricingCards } from "@/components/pricing-modal";
 export default function PricingPage() {
   const [plans, setPlans] = useState<CirclePlanCatalogItem[]>(FALLBACK_CIRCLE_PLANS);
   const [isAuthed, setIsAuthed] = useState(false);
+  const [activeTier, setActiveTier] = useState<string>("free");
 
   useEffect(() => {
-    setIsAuthed(Boolean(getHubToken()));
     circleApi
       .getPlans()
       .then((res) => {
         if (res.plans?.length) setPlans(res.plans);
       })
       .catch(() => {});
+
+    const syncAuthAndTier = () => {
+      const authed = Boolean(getHubToken());
+      setIsAuthed(authed);
+      if (!authed) {
+        setActiveTier("free");
+        return;
+      }
+      circleApi
+        .listCircles()
+        .then((res) => {
+          const ownTier = res.me?.plan?.tier || "free";
+          const ownedCircleTier =
+            res.circles?.find((c) => c.is_payer)?.plan?.tier || "free";
+          setActiveTier(
+            ownedCircleTier === "extended_circle" || ownTier === "extended_circle"
+              ? "extended_circle"
+              : ownedCircleTier === "family_circle" || ownTier === "family_circle"
+                ? "family_circle"
+                : ownTier,
+          );
+        })
+        .catch(() => {});
+    };
+
+    syncAuthAndTier();
+    window.addEventListener("meerkat-circle:auth-changed", syncAuthAndTier);
+    return () => {
+      window.removeEventListener("meerkat-circle:auth-changed", syncAuthAndTier);
+    };
   }, []);
 
   return (
@@ -53,6 +83,7 @@ export default function PricingPage() {
 
         <PricingCards
           plans={plans}
+          activeTier={activeTier}
           isAuthenticated={isAuthed}
           onRequireAuth={() => {
             window.location.href = "/";

@@ -8,6 +8,22 @@ import {
   type CirclePlanCatalogItem,
 } from "@/lib/circle-api";
 
+export function circleTierRank(tier?: string | null): number {
+  const normalized = (tier || "free").trim().toLowerCase();
+  if (
+    normalized === "extended_circle" ||
+    normalized === "team" ||
+    normalized === "enterprise" ||
+    normalized === "dedicated"
+  ) {
+    return 2;
+  }
+  if (normalized === "family_circle" || normalized === "power") {
+    return 1;
+  }
+  return 0;
+}
+
 export function PricingCards({
   plans = FALLBACK_CIRCLE_PLANS,
   activeTier = "free",
@@ -24,8 +40,12 @@ export function PricingCards({
   const [interval, setInterval] = useState<"month" | "year">("year");
   const [busyTier, setBusyTier] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const currentRank = circleTierRank(activeTier);
 
   const handleSelect = async (tier: "family_circle" | "extended_circle") => {
+    if (circleTierRank(tier) <= currentRank) {
+      return;
+    }
     if (!isAuthenticated) {
       onRequireAuth?.();
       return;
@@ -96,35 +116,61 @@ export function PricingCards({
 
       <div className="grid gap-4 md:grid-cols-2">
         {plans.map((plan) => {
-          const isCurrent = activeTier === plan.tier;
+          const planRank = circleTierRank(plan.tier);
+          const isCurrent = currentRank > 0 && currentRank === planRank;
+          const isIncluded = currentRank > planRank;
           const isFamily = plan.tier === "family_circle";
+          const isHighlighted = isCurrent || (currentRank === 0 && isFamily);
           const priceDisplay =
             interval === "year" ? plan.yearly_label : plan.monthly_label;
-          const subLabel =
-            interval === "year"
-              ? `${plan.yearly_effective || ""} · billed annually`
-              : "14-day free trial · cancel anytime";
+          const subLabel = isCurrent
+            ? "Active on your account · covers all circle members"
+            : isIncluded
+              ? "Already included in your current plan"
+              : interval === "year"
+                ? `${plan.yearly_effective || ""} · billed annually`
+                : currentRank > 0
+                  ? "Billed monthly · cancel anytime"
+                  : "14-day free trial · cancel anytime";
+          const highlights =
+            currentRank > 0
+              ? plan.highlights.map((h) =>
+                  h.replace(/^14-day free trial\s*·\s*/i, ""),
+                )
+              : plan.highlights;
 
           return (
             <div
               key={plan.tier}
               className={`relative flex flex-col rounded-2xl border p-5 transition ${
-                isFamily
+                isHighlighted
                   ? "border-emerald-500/60 bg-gradient-to-b from-emerald-500/10 to-[#0d1321] shadow-lg shadow-emerald-950/30"
                   : "border-slate-700/80 bg-[#0d1321]"
               }`}
             >
-              {plan.badge && (
-                <span
-                  className={`absolute right-4 top-4 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    isFamily
-                      ? "bg-emerald-500 text-slate-950"
-                      : "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30"
-                  }`}
-                >
-                  <Sparkles className="h-3 w-3" />
-                  {plan.badge}
+              {isCurrent ? (
+                <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-0.5 text-[11px] font-bold text-slate-950">
+                  <Check className="h-3 w-3" />
+                  Active Plan
                 </span>
+              ) : isIncluded ? (
+                <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full border border-slate-600/80 bg-slate-800/80 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300">
+                  <Check className="h-3 w-3 text-emerald-400" />
+                  Included
+                </span>
+              ) : (
+                plan.badge && (
+                  <span
+                    className={`absolute right-4 top-4 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      isFamily
+                        ? "bg-emerald-500 text-slate-950"
+                        : "border border-indigo-500/30 bg-indigo-500/20 text-indigo-300"
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {plan.badge}
+                  </span>
+                )
               )}
 
               <div className="flex items-center gap-2">
@@ -144,7 +190,7 @@ export function PricingCards({
               <p className="mt-1 text-[11px] text-slate-400">{subLabel}</p>
 
               <ul className="mt-5 flex-1 space-y-2.5 text-xs text-slate-200">
-                {plan.highlights.map((h) => (
+                {highlights.map((h) => (
                   <li key={h} className="flex items-start gap-2">
                     <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
                     <span>{h}</span>
@@ -154,24 +200,34 @@ export function PricingCards({
 
               <button
                 type="button"
-                disabled={isCurrent || busyTier !== null}
+                disabled={isCurrent || isIncluded || busyTier !== null}
                 onClick={() =>
                   handleSelect(plan.tier as "family_circle" | "extended_circle")
                 }
                 className={`mt-6 flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${
                   isCurrent
                     ? "cursor-default border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                    : isFamily
-                      ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-                      : "bg-slate-100 text-slate-950 hover:bg-white"
-                } disabled:opacity-60`}
+                    : isIncluded
+                      ? "cursor-default border border-slate-700 bg-slate-800/70 text-slate-300"
+                      : isFamily
+                        ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                        : "bg-slate-100 text-slate-950 hover:bg-white"
+                } disabled:opacity-75`}
               >
-                <CreditCard className="h-4 w-4" />
+                {isCurrent || isIncluded ? (
+                  <Check className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <CreditCard className="h-4 w-4" />
+                )}
                 {isCurrent
                   ? "Current Active Plan"
-                  : busyTier === plan.tier
-                    ? "Opening Stripe Checkout…"
-                    : `Start 14-Day Free Trial — ${priceDisplay}`}
+                  : isIncluded
+                    ? "Included in Your Plan"
+                    : busyTier === plan.tier
+                      ? "Opening Stripe Checkout…"
+                      : currentRank > 0
+                        ? `Upgrade to ${plan.title} — ${priceDisplay}`
+                        : `Start 14-Day Free Trial — ${priceDisplay}`}
               </button>
             </div>
           );
