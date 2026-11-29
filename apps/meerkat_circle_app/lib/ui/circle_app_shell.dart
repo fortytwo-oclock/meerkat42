@@ -1342,12 +1342,28 @@ class _CircleAppShellState extends State<CircleAppShell> {
         return;
       }
 
+      var consecutiveErrors = 0;
       for (var i = 0; i < 60; i++) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        final poll = await _client.pollClerkMobileAuth(
-          state: start.state,
-          pollToken: start.pollToken,
-        );
+        if (i > 0) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+        }
+        ({bool completed, String token, String email, String displayName}) poll;
+        try {
+          poll = await _client.pollClerkMobileAuth(
+            state: start.state,
+            pollToken: start.pollToken,
+          );
+          consecutiveErrors = 0;
+        } on CircleApiException catch (err) {
+          if (err.statusCode == 401 || err.statusCode == 404) rethrow;
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 5) rethrow;
+          continue;
+        } catch (_) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 5) rethrow;
+          continue;
+        }
         if (poll.completed && poll.token.isNotEmpty) {
           await _persistConfig(
             _config.copyWith(

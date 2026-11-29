@@ -3,7 +3,11 @@
 
 	@api path /api/* /ws/*
 	handle @api {
-		reverse_proxy hub:8080
+		reverse_proxy hub:8080 {
+			transport http {
+				keepalive 30s
+			}
+		}
 	}
 
 	handle {
@@ -34,7 +38,11 @@
 
 	@api path /api/* /ws/*
 	handle @api {
-		reverse_proxy hub:8080
+		reverse_proxy hub:8080 {
+			transport http {
+				keepalive 30s
+			}
+		}
 	}
 
 	handle {
