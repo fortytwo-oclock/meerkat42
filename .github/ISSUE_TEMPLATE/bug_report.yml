@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a bug in the Go Edge Agent, Hub API, Dashboard, Flutter App, or installers
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Go Edge Agent (meerkat-agent)
+        - Hub API (FastAPI)
+        - Control Plane Dashboard (Next.js)
+        - Desktop / Mobile App (Flutter)
+        - Windows MSI / GPO / Linux Packages
+        - Meerkat Circle
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version & OS / Architecture
+      placeholder: "e.g. v2.1.0 on Ubuntu 24.04 amd64 / Windows 11 x64"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and steps to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or output
+      render: shell

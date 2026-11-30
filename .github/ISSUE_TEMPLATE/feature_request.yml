@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest an improvement, integration, or new platform target
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What monitoring, RMM, or operations workflow would this improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, CLI flag, UI, or API you have in mind.
+    validations:
+      required: true

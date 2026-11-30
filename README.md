@@ -1,143 +1,156 @@
-# Meerkat42
+# Meerkat42 / OpenMeerkat
 
 **Every node. One watch.**
 
-Meerkat42 is a self-hosted monitoring and operations platform for homelabs,
-small infrastructure teams, and managed service providers. It gives you one
-place to see Linux hosts, containers, storage, alerts, configuration backups,
-and approved remote actions.
+![OpenMeerkat sentinel illustration watching over servers, computers, and mobile devices](https://openmeerkat.com/assets/og-openmeerkat.jpg)
 
-Each monitored machine runs a small agent that connects outward to the Hub.
-You do not need to open a management port at every remote site.
+**Meerkat42** (the open-core monorepo behind **[OpenMeerkat](https://openmeerkat.com)**) is a self-hosted, open-source **server monitoring, cross-platform telemetry, and fleet RMM (Remote Monitoring & Management)** platform for homelabs, DevOps teams, and managed service providers.
+
+Monitor Linux servers, Windows PCs, macOS workstations, Docker containers, ZFS/SMART storage, Proxmox guests, and iOS/Android devices from one fast Hub—with **outbound-only Go agents** (zero inbound ports at remote sites), **SHA-256 verified over-the-air updates**, **built-in AI MCP tools**, and optional **tenant-isolated MeshCentral remote desktop/terminal**.
+
+- **Website & Managed Cloud ($5/mo):** [openmeerkat.com](https://openmeerkat.com)
+- **Community & Enterprise Program:** [meerkat42.com](https://meerkat42.com)
+- **One-Line Linux Installer:** [meerkatnode.com](https://meerkatnode.com)
+- **Prebuilt Releases (MSI, Flatpak, DEB, RPM, APK, Go Agents):** [app.openmeerkat.com/downloads](https://app.openmeerkat.com/downloads/)
+
+---
 
 ## What it does
 
-- **Fleet monitoring** — CPU, memory, load, Docker containers, ZFS
-  pools, SMART disks, and optional Proxmox guests.
-- **Useful alerting** — stateful alerts with recovery notifications, flap
-  suppression, muting, and delivery through Discord, Slack, SMTP, or webhooks.
-- **Configuration recovery** — selected Compose and environment files are
-  encrypted on the agent before the Hub stores them.
-- **Governed operations** — allowlisted remote actions, durable command state,
-  actor attribution, optional two-owner approval, and time-limited emergency
-  diagnostics.
-- **Client separation** — owner, administrator, and scoped viewer roles for
-  operators managing more than one client or environment.
-- **Flexible deployment** — SQLite for a small self-hosted installation, or
-  PostgreSQL and Redis for larger and multi-replica deployments.
+- **Cross-platform fleet monitoring & telemetry** — CPU, memory, load, disk, network, Docker containers, ZFS pools, SMART health, optional Proxmox guests, and mobile battery/location heartbeats.
+- **Stateful alerting & notifications** — recovery alerts, flap suppression, maintenance muting, and delivery via Discord, Slack, SMTP, webhooks, and mobile push.
+- **SHA-256 verified OTA agent updates** — push atomic agent upgrades across your entire Linux, macOS, and Windows fleet from the Control Plane with automatic rollback on failure.
+- **Governed RMM & optional remote console** — allowlisted remote commands, actor attribution, optional two-owner approval, Action1 RMM integration, and optional tenant-isolated MeshCentral remote desktop/shell.
+- **AI assistant & MCP server** — built-in Streamable HTTP Model Context Protocol (MCP) server with RBAC-scoped fleet tools.
+- **Encrypted configuration vault** — selected Compose and environment files are encrypted client-side (AES-256-GCM) before storage on the Hub.
+- **Open-source plugin marketplace & Geo Map** — extensible Go plugin runner (`/marketplace`) and OpenFreeMap/MapLibre vector fleet maps.
+- **Flexible storage & multi-tenancy** — SQLite for single-host self-hosting, or PostgreSQL + Redis for multi-tenant cloud and high-availability deployments.
 
-## How it fits together
+---
+
+## Architecture
 
 ```text
- Remote Linux host                         Meerkat42 headend
-┌──────────────────┐    outbound WS/WSS   ┌────────────────────┐
-│ Meerkat42 Agent  │ ───────────────────▶ │ Hub API            │
-│                  │                      │                    │
-│ Linux + Docker   │ ◀─────────────────── │ policy + commands  │
-│ ZFS + SMART      │   approved actions   │ alerts + history   │
-│ optional Proxmox │                      └─────────┬──────────┘
-└──────────────────┘                                │
-                                      ┌─────────────┴──────────┐
-                                      │ Browser dashboard      │
-                                      └────────────────────────┘
+ Remote Linux / Windows / macOS / Mobile         OpenMeerkat / Meerkat42 Hub
+┌────────────────────────────────────────┐      ┌─────────────────────────────┐
+│ Go Edge Agent / Flutter Store App      │ WSS  │ FastAPI Hub API + MCP       │
+│  • CPU, RAM, Disk, Docker, ZFS, SMART  │ ───▶ │  • Telemetry & Alerts       │
+│  • SHA-256 OTA Self-Updater            │ ◀─── │  • Policy & Remote Commands │
+│  • Optional MeshAgent (Remote Console) │      │  • Vault & Plugin Catalog   │
+└────────────────────────────────────────┘      └──────────────┬──────────────┘
+                                                               │
+                                                ┌──────────────┴──────────────┐
+                                                │ Next.js Control Plane Web   │
+                                                └─────────────────────────────┘
 ```
 
-Agents initiate the connection and reconnect automatically. The Hub stores
-telemetry and policy state. The dashboard talks to the Hub through a same-origin
-API proxy.
+Agents initiate outbound WebSocket (`wss://`) connections and reconnect automatically, so remote sites never need inbound firewall rules or port forwarding.
 
-## Technology
+---
 
-| Area | What Meerkat42 uses |
-|---|---|
-| Edge agent | Go, static Linux binaries, WebSocket transport |
-| Hub | Python 3.11, FastAPI, Pydantic, SQLAlchemy 2, Alembic |
-| Dashboard | Next.js, React, TypeScript, Tailwind CSS |
-| Small-install storage | SQLite with time-series rollups and retention |
-| Larger-install storage | PostgreSQL plus optional Redis coordination |
-| Packaging | Docker, Docker Compose, multi-architecture BuildKit builds |
-| Security | Outbound-only agents, AES-256-GCM Vault backups, Ed25519 offline licenses, RBAC, TOTP grants |
-| Notifications | Discord, Slack, SMTP, and generic HTTPS webhooks |
+## Quickstart & Installation
 
-## Choose a deployment
+### 1. One-Line Native Linux Hub Installer (No Docker required)
 
-| If you are… | Start here |
-|---|---|
-| Trying Meerkat42 on one computer (Docker) | [Self-hosted quickstart](#quickstart) |
-| Installing natively without Docker (Linux `systemd`) | [Native Hub install](docs/native-install.md) |
-| Running the headend on a Raspberry Pi 4/5 | [Raspberry Pi guide](docs/platform-support.md#raspberry-pi-45-headend) |
-| Monitoring an older Pi or 32-bit machine | [Agent platform matrix](docs/platform-support.md#support-matrix) |
-| Building a larger production installation | [PostgreSQL and Redis deployment](deploy/README.md#cloud-deployment) |
+```bash
+curl -fsSL https://meerkatnode.com | sudo bash
+```
 
-## Quickstart
+### 2. Self-Hosted Docker Quickstart
 
-Install Git, Docker Engine or Docker Desktop, Docker Compose v2, and Python 3.10
-or newer. Then run:
+Install Git, Docker Engine/Desktop, Docker Compose v2, and Python 3.10+, then run:
 
 ```bash
 git clone https://github.com/fortytwo-oclock/meerkat42.git
 cd meerkat42
-python scripts/bootstrap_self_host.py
+python3 scripts/bootstrap_self_host.py
 docker compose --env-file deploy/self-host.env \
   -f deploy/docker-compose.hub.yml up -d --build
 ```
 
-Open <http://localhost:3000>. Under **Settings**, paste the `ADMIN_TOKEN` from
-`deploy/self-host.env` into **Operator token**. The interactive Hub API reference
-is available at <http://localhost:8080/docs>.
+Open `http://localhost:3000`, paste the `ADMIN_TOKEN` from `deploy/self-host.env` under **Settings → Operator token**, and explore the interactive API docs at `http://localhost:8080/docs`.
 
-The default installation binds to localhost and stores its data in a Docker
-volume. It does not expose the Hub to the internet.
+### 3. Connect a Linux, Windows, or macOS Agent
 
-To connect a monitored machine, continue with
-[Connect an agent](docs/getting-started.md#connect-an-agent). The complete guide
-covers LAN access, TLS, verification, updates, troubleshooting, and removal.
+**Linux (one-line installer — auto-detects `systemd`, `OpenRC`, or `SysVinit`):**
 
-## Platform support
+```bash
+curl -fsSL https://meerkatnode.com/agent.sh | sudo bash
+export HUB_URL="wss://your-hub.example.com/api/v1/agent/stream"
+export AUTH_TOKEN="YOUR_ENROLLMENT_TOKEN"
+sudo -E /usr/local/bin/meerkat-agent service install
+```
 
-The complete Hub and dashboard support Linux x86-64 and ARM64. A Raspberry Pi 4
-with at least 4 GB of RAM or a Pi 5 can run the headend with a 64-bit OS and
-SSD-backed storage.
+**Windows Enterprise (Silent MSI / Active Directory GPO / Intune):**
 
-Native agents are built for:
+```powershell
+msiexec /i OpenMeerkat-Agent-x64.msi /qn `
+  HUB_URL="wss://your-hub.example.com/api/v1/agent/stream" `
+  AUTH_TOKEN="YOUR_ENROLLMENT_TOKEN" `
+  CLIENT_GROUP="Workstations"
+```
 
-- Linux x86-64 and x86 32-bit
-- Linux ARM64, ARMv7 (Pi 2/3/4 32-bit), and ARMv6 (Pi 1/Zero)
-- macOS Apple Silicon (`darwin-arm64`) and Intel (`darwin-amd64`)
-- Windows x86-64 (`windows-amd64`) and ARM64 (`windows-arm64`)
+---
 
-See [Platform support](docs/platform-support.md) for limitations, native
-installation, container builds, and the hardware acceptance checklist.
+## Usage Examples & Verification
+
+Check agent service health, trigger an on-demand OTA version check, or run the full automated test suite:
+
+```bash
+# Inspect local agent status & bundled MeshAgent state
+meerkat-agent meshagent status
+
+# Run Go Edge Agent tests (collector, self-updater, meshagent, transport)
+go test ./...
+
+# Run Hub API, RBAC, alerting, OTA, and integration tests
+pytest hub/tests
+```
+
+---
+
+## Platform & Package Support
+
+| Target | Available Packages |
+|---|---|
+| **Linux Agents** | Static Go binaries (`amd64`, `arm64`, `armv7`, `armv6`, `386`), `.deb`, `.rpm`, Alpine `.apk` (`systemd`, `OpenRC`, `SysVinit`) |
+| **Linux Desktop App** | Flatpak (`com.openmeerkat.OpenMeerkat`), `.deb`, `.rpm`, `.tar.gz`, Snapcraft manifest |
+| **Windows** | Microsoft Store `.msixbundle`, `OpenMeerkat-App-x64.msi`, `OpenMeerkat-Agent-{x64,arm64,x86}.msi`, ADMX GPO/Intune templates |
+| **macOS & iOS** | Apple Silicon (`darwin-arm64`) & Intel (`darwin-amd64`) agents + Flutter desktop/mobile TestFlight & App Store apps |
+| **Android** | Flutter APK & Google Play App Bundle (`.aab`) with background battery/network check-ins |
+
+---
+
+## Technology Stack
+
+| Area | Stack |
+|---|---|
+| Edge Agent | Go (static cross-compiled binaries, WebSocket transport, SHA-256 atomic self-updater) |
+| Hub API | Python 3.11, FastAPI, Pydantic, SQLAlchemy 2, Alembic |
+| Control Plane | Next.js 15, React, TypeScript, Tailwind CSS, MapLibre GL + OpenFreeMap |
+| Desktop & Mobile Apps | Flutter (`apps/meerkat_app`) |
+| Storage | SQLite (single-host) or PostgreSQL + Redis (cloud / HA) |
+| Security | Outbound-only agents, AES-256-GCM Vault backups, Ed25519 offline Enterprise licenses, RBAC, OIDC SSO |
+
+---
 
 ## Documentation
 
 | Task | Guide |
 |---|---|
-| Install and connect the first node | [Getting started](docs/getting-started.md) |
-| Deploy on Raspberry Pi or ARM | [Platform support](docs/platform-support.md) |
-| Reach the dashboard from outside | [External access](docs/external-access.md) |
-| Back up and restore the Hub | [Disaster recovery](docs/disaster-recovery.md) |
-| Run complete acceptance testing | [Test environment](docs/test-environment.md) |
-| Review deployment topologies | [Deployment guide](deploy/README.md) |
-| Work with the API and Hub | [Hub reference](hub/README.md) |
-| Develop the dashboard | [Dashboard reference](frontend/README.md) |
+| Install and connect your first node | [Getting started](docs/getting-started.md) |
+| Native Linux `systemd` install | [Native Hub install](docs/native-install.md) |
+| Raspberry Pi, ARM & architecture matrix | [Platform support](docs/platform-support.md) |
+| Windows Enterprise MSI, GPO & Intune rollout | [Enterprise deployment](deploy/windows/ENTERPRISE_DEPLOYMENT.md) |
+| External TLS access & reverse proxy | [External access](docs/external-access.md) |
+| Backup & disaster recovery | [Disaster recovery](docs/disaster-recovery.md) |
+| Deployment topologies & Helm chart | [Deployment guide](deploy/README.md) |
 
-The [documentation index](docs/README.md) separates operator tutorials,
-runbooks, and developer references.
+---
 
-## Security notes
+## Contributing, Security & License
 
-The quickstart is private by default. Before allowing access from another
-network, put the Hub behind a TLS reverse proxy, restrict it with a firewall,
-set the exact dashboard origin, and use `wss://` for agents.
-
-The Docker socket is powerful even when mounted read-only. Run agents only on
-machines you administer, and enable optional device access, Vault paths, or
-Proxmox credentials only where they are required.
-
-## Project status
-
-Meerkat42 is under active development. The repository includes automated tests
-for the Go agent, Hub, database migrations, dashboard build, Compose profiles,
-restore workflow, and supported agent architectures. Hardware-specific features
-still need validation on the exact systems where they will run.
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md).
+- **Changelog:** See [CHANGELOG.md](CHANGELOG.md) for release history (`v2.1.0` latest).
+- **Security:** Please report vulnerabilities privately per [SECURITY.md](SECURITY.md).
+- **License:** Open-core codebase licensed under the [Apache License 2.0](LICENSE) (optional offline-licensed Enterprise modules noted in [LICENSE-ENTERPRISE.md](LICENSE-ENTERPRISE.md)).
