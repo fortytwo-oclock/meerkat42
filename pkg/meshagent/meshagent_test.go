@@ -32,6 +32,15 @@ func TestParseNodeIDOutput(t *testing.T) {
 	if got2 != "node//AlreadyPrefixed12345" {
 		t.Fatalf("unexpected already-prefixed node ID: %q", got2)
 	}
+	// 48 bytes (96 hex chars) with bytes that produce '+' and '/' in standard base64
+	hex96 := "fbfbffff" + "00112233445566778899aabbccddeeff" + "00112233445566778899aabbccddeeff" + "00112233445566778899aabb"
+	gotHex := ParseNodeIDOutput(hex96 + "\n")
+	if len(gotHex) != len("node//")+64 {
+		t.Fatalf("expected canonical 64-char base64 suffix, got %q (len=%d)", gotHex, len(gotHex))
+	}
+	if gotHex[6:10] != "@$v$" {
+		t.Fatalf("expected modified base64 (@/$) prefix, got %q", gotHex)
+	}
 	if got3 := ParseNodeIDOutput("error: invalid output with spaces"); got3 != "" {
 		t.Fatalf("expected empty on invalid output, got %q", got3)
 	}

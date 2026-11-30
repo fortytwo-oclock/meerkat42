@@ -482,29 +482,58 @@ async def create_remote_session(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     labels = dict(node.labels or {})
-    mesh_node_id = str(labels.get("mesh_node_id") or "").strip()
+    raw_mesh_node_id = str(labels.get("mesh_node_id") or "").strip()
 
-    # If not yet linked, attempt live lookup inside THIS tenant's isolated mesh group by hostname
-    if not mesh_node_id:
+    try:
+        mesh_nodes = await list_tenant_nodes(ts.mesh_group_id or "", settings)
+    except MeshCentralError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    matched: dict | None = None
+    if raw_mesh_node_id:
         try:
-            mesh_nodes = await list_tenant_nodes(ts.mesh_group_id or "", settings)
-        except MeshCentralError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-        target_keys = {
-            (node.hostname or "").strip().lower(),
-            node.node_id.strip().lower(),
-        }
-        found = next((m for m in mesh_nodes if m["name"].strip().lower() in target_keys), None)
-        if found:
-            mesh_node_id = found["mesh_node_id"]
-            labels["mesh_node_id"] = mesh_node_id
-            node.labels = labels
+            want_suffix = normalize_mesh_node_suffix(raw_mesh_node_id)
+        except MeshCentralError:
+            want_suffix = ""
+        if want_suffix:
+            matched = next(
+                (
+                    m
+                    for m in mesh_nodes
+                    if m["node_suffix"] == want_suffix
+                    or m["mesh_node_id"] == raw_mesh_node_id
+                ),
+                None,
+            )
 
-    if not mesh_node_id:
-        raise HTTPException(
-            status_code=409,
-            detail="MeshAgent is not paired with this device yet. Click 'Install Remote Agent' or sync Mesh devices first.",
+    # If unlinked or stored mesh_node_id is stale/reinstalled, match inside THIS tenant's group by hostname/node_id
+    if matched is None:
+        target_keys = {
+            k
+            for k in (
+                (node.hostname or "").strip().lower(),
+                node.node_id.strip().lower(),
+            )
+            if k
+        }
+        matched = next(
+            (m for m in mesh_nodes if m["name"].strip().lower() in target_keys),
+            None,
         )
+
+    if matched is None:
+        detail = (
+            "This device's MeshAgent ID was not found in your workspace's isolated MeshCentral group. "
+            "Click 'Sync Mesh' to re-link it or re-install the Remote Agent."
+            if raw_mesh_node_id
+            else "MeshAgent is not paired with this device yet. Click 'Install Remote Agent' or sync Mesh devices first."
+        )
+        raise HTTPException(status_code=409, detail=detail)
+
+    mesh_node_id = matched["mesh_node_id"]
+    if labels.get("mesh_node_id") != mesh_node_id:
+        labels["mesh_node_id"] = mesh_node_id
+        node.labels = labels
 
     try:
         url = build_session_url(
@@ -512,6 +541,13 @@ async def create_remote_session(
             mesh_node_id=mesh_node_id,
             mode=body.mode,
             settings=settings,
+        )
+        popout_url = build_session_url(
+            mesh_username=ts.mesh_username or "",
+            mesh_node_id=mesh_node_id,
+            mode=body.mode,
+            settings=settings,
+            hide=5,
         )
     except MeshCentralError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -533,10 +569,12 @@ async def create_remote_session(
     await session.commit()
     return {
         "url": url,
+        "popout_url": popout_url,
         "mode": body.mode,
         "node_id": node_id,
         "mesh_node_id": mesh_node_id,
         "mesh_group_id": ts.mesh_group_id,
+        "online": bool(matched.get("online")),
     }
 
 

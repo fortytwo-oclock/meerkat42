@@ -119,11 +119,27 @@ def mesh_id_to_hex(mesh_id: str) -> str:
 
 
 def normalize_mesh_node_suffix(mesh_node_id: str) -> str:
-    """Return the bare MeshCentral node identifier (without `node//` prefix)."""
+    """Return the canonical MeshCentral modified-base64 node suffix (without `node//`).
+
+    MeshCentral identifies devices internally as `node/<domain>/<64-char-base64@$>`
+    (the 48-byte SHA-384 hash of the agent's public key, base64-encoded with `+` -> `@`
+    and `/` -> `$`). Local `meshagent -nodeid` commands emit that same 48-byte hash as
+    96 hex characters, so we transparently convert 96-char hex IDs into MeshCentral's
+    canonical 64-char modified-base64 form.
+    """
     raw = mesh_node_id.strip()
     if raw.startswith("node/"):
         parts = raw.split("/", 2)
         raw = parts[-1] if len(parts) == 3 else raw
+    if raw.lower().startswith("0x") and len(raw) == 98:
+        raw = raw[2:]
+    if re.fullmatch(r"[0-9a-fA-F]{96}", raw):
+        raw = (
+            base64.b64encode(bytes.fromhex(raw))
+            .decode("ascii")
+            .replace("+", "@")
+            .replace("/", "$")
+        )
     if not _SAFE_NODE_SUFFIX_RE.fullmatch(raw):
         raise MeshCentralError("Invalid MeshCentral node identifier")
     return raw
@@ -393,8 +409,20 @@ def build_session_url(
     mesh_node_id: str,
     mode: str,
     settings: Settings,
+    hide: int = 29,
 ) -> str:
-    """Create a short-lived signed MeshCentral URL scoped strictly to this tenant's non-admin user."""
+    """Create a short-lived signed MeshCentral URL scoped strictly to this tenant's non-admin user.
+
+    MeshCentral URL-handling requirements:
+    1. Pass `node=<canonical_suffix>` so `webserver.js` injects `currentNode`
+       server-side, fetches only that single device, and hides Back buttons.
+    2. Keep `@` and `$` unencoded (`safe="@$"`) because MeshCentral's client
+       `parseUriArgs()` does NOT call `decodeURIComponent()` and `isSafeString2()`
+       deletes any query parameter containing `%` (such as `%40` or `%24`).
+    3. Default `hide=29` (1=masthead, 4=footer, 8=title, 16=left sidebar) keeps
+       the 24px device sub-tab bar cleanly allocated in row 2 instead of having
+       `go(x)` unhide `#topbar` into a 0px grid row over the Connect toolbar.
+    """
     if not is_meshcentral_configured(settings):
         raise MeshCentralError("MeshCentral is not configured on this Hub")
     normalized_mode = (mode or "desktop").strip().lower()
@@ -404,15 +432,15 @@ def build_session_url(
     node_suffix = normalize_mesh_node_suffix(mesh_node_id)
     login_token = encode_login_token(mesh_username, settings.meshcentral_login_cookie_key)
     base = settings.meshcentral_public_url.strip().rstrip("/")
-    qs = urlencode(
-        {
-            "login": login_token,
-            "gotonode": node_suffix,
-            "viewmode": VIEWMODES[normalized_mode],
-            # hide=31 hides MeshCentral's global header/tabs so the user stays locked on this single device
-            "hide": 31,
-        }
-    )
+    params: dict[str, Any] = {
+        "login": login_token,
+        "node": node_suffix,
+        "gotonode": node_suffix,
+        "viewmode": VIEWMODES[normalized_mode],
+    }
+    if hide:
+        params["hide"] = int(hide)
+    qs = urlencode(params, safe="@$")
     return f"{base}/?{qs}"
 
 
@@ -436,7 +464,7 @@ def build_console_url(
     params: dict[str, Any] = {"login": login_token}
     if hide:
         params["hide"] = int(hide)
-    return f"{base}/?{urlencode(params)}"
+    return f"{base}/?{urlencode(params, safe='@$')}"
 
 
 def build_install_commands(

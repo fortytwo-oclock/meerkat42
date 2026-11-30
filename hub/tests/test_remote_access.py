@@ -39,16 +39,45 @@ class MeshCentralRemoteAccessTest(unittest.TestCase):
                 "meshcentral_login_cookie_key": secrets.token_hex(80),
             }
         )
+        # Include MeshCentral's modified-base64 '@' and '$' characters to guarantee
+        # they are NOT percent-encoded (%40 / %24), which MeshCentral's client-side
+        # parseUriArgs() / isSafeString2() rejects by deleting gotonode.
+        suffix = "TestNode@Suffix$12345"
         url = build_session_url(
             mesh_username="omk_abc123",
-            mesh_node_id="node//TestNodeSuffix12345",
+            mesh_node_id=f"node//{suffix}",
             mode="terminal",
             settings=settings,
         )
         self.assertTrue(url.startswith("https://remote.openmeerkat.com/?"))
-        self.assertIn("gotonode=TestNodeSuffix12345", url)
+        self.assertIn(f"node={suffix}", url)
+        self.assertIn(f"gotonode={suffix}", url)
+        self.assertNotIn("%40", url)
+        self.assertNotIn("%24", url)
         self.assertIn("viewmode=12", url)
-        self.assertIn("hide=31", url)
+        self.assertIn("hide=29", url)
+
+    def test_session_url_converts_96_char_hex_node_id(self) -> None:
+        settings = get_settings().model_copy(
+            update={
+                "meshcentral_public_url": "https://remote.openmeerkat.com",
+                "meshcentral_login_cookie_key": secrets.token_hex(80),
+            }
+        )
+        raw_bytes = bytes([0xFB, 0xFB, 0xFF, 0xFF] + list(range(44)))
+        hex_96 = raw_bytes.hex()
+        url = build_session_url(
+            mesh_username="omk_abc123",
+            mesh_node_id=f"node//{hex_96}",
+            mode="desktop",
+            settings=settings,
+        )
+        self.assertNotIn(hex_96, url)
+        self.assertIn("node=@$v$", url)
+        self.assertIn("gotonode=@$v$", url)
+        self.assertIn("viewmode=11", url)
+        self.assertNotIn("%40", url)
+        self.assertNotIn("%24", url)
 
     def test_tenant_isolation_and_addon_entitlement_enforcement(self) -> None:
         key_hex = secrets.token_hex(80)
@@ -157,6 +186,83 @@ class MeshCentralRemoteAccessTest(unittest.TestCase):
                 self.assertIn("hide=5", con_body["url"])
                 self.assertNotIn("hide=", con_body["popout_url"])
                 self.assertEqual(con_body["mesh_username"], body["mesh_username"])
+
+                # 4. Seed a device in Tenant A with a legacy 96-char hex mesh_node_id label
+                import asyncio
+                from hub.db.session import session_scope
+                from hub.repositories import nodes as nodes_repo
+                from hub.services.meshcentral import normalize_mesh_node_suffix
+
+                raw_node_bytes = bytes([0xFB, 0xFB, 0xFF, 0xFF] + list(range(44)))
+                hex_node_id = raw_node_bytes.hex()
+                canon_suffix = normalize_mesh_node_suffix(hex_node_id)
+                canon_full_id = f"node//{canon_suffix}"
+                test_node_id = f"win-box-{secrets.token_hex(4)}"
+
+                async def _seed_node() -> None:
+                    async with session_scope() as session:
+                        n = await nodes_repo.upsert_handshake(
+                            session,
+                            tenant_id=tid_a,
+                            node_id=test_node_id,
+                            hostname="WORKSTATION-01",
+                            arch="amd64",
+                            client_group="default",
+                            agent_version="2.1.0",
+                            remote_ip="127.0.0.1",
+                            device_class="workstation",
+                            platform="windows",
+                        )
+                        n.labels = {"mesh_node_id": f"node//{hex_node_id}"}
+
+                asyncio.run(_seed_node())
+
+                # Verify desktop / terminal / files all reconcile hex -> canonical base64,
+                # pass both node= and gotonode= without %40/%24 encoding, and report online.
+                for mode, expected_vm in (("desktop", 11), ("terminal", 12), ("files", 13)):
+                    fake_nodes_ws = AsyncMock(
+                        return_value={
+                            "list_nodes": {
+                                "nodes": {
+                                    f"mesh//{mesh_hex}": [
+                                        {
+                                            "_id": canon_full_id,
+                                            "name": "WORKSTATION-01",
+                                            "conn": 1,
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    )
+                    with patch("hub.services.meshcentral._mesh_ws_exchange", fake_nodes_ws):
+                        sess_res = client.post(
+                            f"/api/v1/remote-access/nodes/{test_node_id}/session",
+                            headers=headers_a,
+                            json={"mode": mode},
+                        )
+                    self.assertEqual(sess_res.status_code, 200, sess_res.text)
+                    sbody = sess_res.json()
+                    self.assertEqual(sbody["mesh_node_id"], canon_full_id)
+                    self.assertTrue(sbody["online"])
+                    self.assertIn(f"node={canon_suffix}", sbody["url"])
+                    self.assertIn(f"gotonode={canon_suffix}", sbody["url"])
+                    self.assertIn(f"viewmode={expected_vm}", sbody["url"])
+                    self.assertNotIn("%40", sbody["url"])
+                    self.assertNotIn("%24", sbody["url"])
+                    self.assertIn("hide=5", sbody["popout_url"])
+
+                # If the device is NOT in this tenant's MeshCentral group, return 409 instead of a black iframe
+                fake_empty_ws = AsyncMock(
+                    return_value={"list_nodes": {"nodes": {f"mesh//{mesh_hex}": []}}}
+                )
+                with patch("hub.services.meshcentral._mesh_ws_exchange", fake_empty_ws):
+                    missing_res = client.post(
+                        f"/api/v1/remote-access/nodes/{test_node_id}/session",
+                        headers=headers_a,
+                        json={"mode": "desktop"},
+                    )
+                self.assertEqual(missing_res.status_code, 409, missing_res.text)
 
 
 if __name__ == "__main__":

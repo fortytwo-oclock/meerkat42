@@ -2,6 +2,8 @@ package meshagent
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,6 +19,7 @@ import (
 
 var (
 	meshHexRE = regexp.MustCompile(`^[0-9A-Fa-f]{64}$`)
+	nodeHexRE = regexp.MustCompile(`^(?:0[xX])?[0-9A-Fa-f]{96}$`)
 	nodeIDRE  = regexp.MustCompile(`^[A-Za-z0-9@$_=-]{8,128}$`)
 )
 
@@ -92,7 +95,22 @@ func DetectNodeID(ctx context.Context) string {
 	return ParseNodeIDOutput(string(out))
 }
 
-// ParseNodeIDOutput extracts a valid MeshCentral node ID from `meshagent -nodeid`.
+func normalizeNodeSuffix(s string) string {
+	trimmed := strings.TrimPrefix(strings.TrimPrefix(s, "0x"), "0X")
+	if len(trimmed) == 96 {
+		if b, err := hex.DecodeString(trimmed); err == nil {
+			b64 := base64.StdEncoding.EncodeToString(b)
+			b64 = strings.ReplaceAll(b64, "+", "@")
+			b64 = strings.ReplaceAll(b64, "/", "$")
+			return b64
+		}
+	}
+	return s
+}
+
+// ParseNodeIDOutput extracts a valid MeshCentral node ID from `meshagent -nodeid`
+// and normalizes 96-char SHA-384 hex IDs to MeshCentral's canonical modified-base64
+// (`+` -> `@`, `/` -> `$`) form.
 func ParseNodeIDOutput(raw string) string {
 	for _, line := range strings.Split(raw, "\n") {
 		s := strings.TrimSpace(line)
@@ -101,9 +119,12 @@ func ParseNodeIDOutput(raw string) string {
 		}
 		if strings.HasPrefix(s, "node/") {
 			parts := strings.Split(s, "/")
-			if len(parts) == 3 && nodeIDRE.MatchString(parts[2]) {
-				return s
+			if len(parts) == 3 && (nodeHexRE.MatchString(parts[2]) || nodeIDRE.MatchString(parts[2])) {
+				return "node//" + normalizeNodeSuffix(parts[2])
 			}
+		}
+		if nodeHexRE.MatchString(s) {
+			return "node//" + normalizeNodeSuffix(s)
 		}
 		if nodeIDRE.MatchString(s) {
 			return "node//" + s

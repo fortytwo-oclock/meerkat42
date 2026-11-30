@@ -75,7 +75,7 @@ meerkatcircle.com, www.meerkatcircle.com, www.meerkatcircle.app {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy "frame-ancestors 'self' https://app.openmeerkat.com https://*.openmeerkat.com;"
+		Content-Security-Policy "frame-ancestors 'self' https://{$DOMAIN} https://app.openmeerkat.com https://*.openmeerkat.com;"
 		-Server
 		-X-Powered-By
 	}

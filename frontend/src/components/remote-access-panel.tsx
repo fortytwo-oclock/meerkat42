@@ -50,7 +50,9 @@ export function RemoteAccessPanel({
   const [meshNodes, setMeshNodes] = useState<MeshCentralNode[]>([]);
   const [activeSession, setActiveSession] = useState<{
     url: string;
+    popoutUrl?: string;
     mode: "desktop" | "terminal" | "files";
+    online?: boolean;
   } | null>(null);
 
   const loadStatus = useCallback(async () => {
@@ -206,9 +208,14 @@ export function RemoteAccessPanel({
     try {
       const res = await api.remoteAccessStartSession(nodeId, mode);
       if (popout) {
-        window.open(res.url, "_blank", "noopener,noreferrer");
+        window.open(res.popout_url || res.url, "_blank", "noopener,noreferrer");
       } else {
-        setActiveSession({ url: res.url, mode });
+        setActiveSession({
+          url: res.url,
+          popoutUrl: res.popout_url || res.url,
+          mode,
+          online: res.online,
+        });
       }
       onUpdated?.();
     } catch (e) {
@@ -458,8 +465,8 @@ export function RemoteAccessPanel({
       {/* Embedded Full-Screen Remote Desktop / Terminal / Files Modal */}
       {activeSession && (
         <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm">
-          <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950 px-4 py-2.5 text-slate-100">
-            <div className="flex items-center gap-2 text-sm font-semibold">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-4 py-2.5 text-slate-100">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
               {activeSession.mode === "desktop" ? (
                 <Monitor className="h-4 w-4 text-emerald-400" />
               ) : activeSession.mode === "terminal" ? (
@@ -478,12 +485,30 @@ export function RemoteAccessPanel({
               <Badge variant="outline" className="text-[11px] text-emerald-300">
                 Tenant Isolated
               </Badge>
+              {activeSession.online === false && (
+                <Badge variant="destructive" className="text-[11px]">
+                  MeshAgent Offline
+                </Badge>
+              )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => window.open(activeSession.url, "_blank", "noopener,noreferrer")}
+                disabled={busy !== null}
+                onClick={() => void handleLaunchSession(activeSession.mode, false)}
+                title="Mint a fresh SSO session"
+              >
+                <RefreshCw
+                  className={`mr-1.5 h-3.5 w-3.5 ${busy === `session_${activeSession.mode}` ? "animate-spin" : ""}`}
+                />
+                Refresh
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy !== null}
+                onClick={() => void handleLaunchSession(activeSession.mode, true)}
               >
                 <Maximize2 className="mr-1.5 h-3.5 w-3.5" />
                 Pop Out
@@ -500,10 +525,11 @@ export function RemoteAccessPanel({
             </div>
           </div>
           <iframe
+            key={activeSession.url}
             src={activeSession.url}
             title={`Remote ${activeSession.mode} — ${hostname}`}
             className="h-full w-full flex-1 border-0 bg-black"
-            allow="clipboard-read; clipboard-write; fullscreen"
+            allow="clipboard-read; clipboard-write; fullscreen; microphone; camera"
           />
         </div>
       )}

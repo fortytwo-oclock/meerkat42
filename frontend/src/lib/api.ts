@@ -1162,10 +1162,12 @@ export const api = {
   remoteAccessStartSession: (nodeId: string, mode: "desktop" | "terminal" | "files") =>
     j<{
       url: string;
+      popout_url?: string;
       mode: "desktop" | "terminal" | "files";
       node_id: string;
       mesh_node_id: string;
       mesh_group_id: string;
+      online?: boolean;
     }>(`/api/v1/remote-access/nodes/${encodeURIComponent(nodeId)}/session`, {
       method: "POST",
       body: JSON.stringify({ mode }),

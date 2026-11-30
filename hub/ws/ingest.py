@@ -118,9 +118,16 @@ async def agent_stream(websocket: WebSocket) -> None:
                 else None
             )
             if isinstance(hw_mesh_id, str) and hw_mesh_id.strip():
-                labels = dict(node.labels or {})
-                labels["mesh_node_id"] = hw_mesh_id.strip()[:160]
-                node.labels = labels
+                from hub.services.meshcentral import MeshCentralError, normalize_mesh_node_suffix
+
+                try:
+                    canonical_suffix = normalize_mesh_node_suffix(hw_mesh_id)
+                except MeshCentralError:
+                    canonical_suffix = ""
+                if canonical_suffix:
+                    labels = dict(node.labels or {})
+                    labels["mesh_node_id"] = f"node//{canonical_suffix}"
+                    node.labels = labels
             # A completed authenticated handshake is positive proof that the
             # node recovered. Do not wait for the watchdog to infer a state
             # transition after upsert_handshake has already marked it ONLINE.
