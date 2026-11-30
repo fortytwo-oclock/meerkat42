@@ -16,6 +16,11 @@ const host = process.env.MESHCENTRAL_HOSTNAME || "remote.openmeerkat.com";
 const loginKey = (process.env.MESHCENTRAL_LOGIN_COOKIE_KEY || "").trim();
 const primaryDomain = process.env.DOMAIN || "app.openmeerkat.com";
 
+const agentDisplayName = process.env.MESHCENTRAL_AGENT_DISPLAY_NAME || "OpenMeerkat Remote";
+const agentCompanyName = process.env.MESHCENTRAL_AGENT_COMPANY_NAME || "OpenMeerkat";
+const agentServiceName = process.env.MESHCENTRAL_AGENT_SERVICE_NAME || "openmeerkat-mesh";
+const agentFileName = process.env.MESHCENTRAL_AGENT_FILE_NAME || "openmeerkat-mesh";
+
 const cfg = {
   settings: {
     cert: host,
@@ -41,6 +46,15 @@ const cfg = {
       newAccounts: false,
       certUrl: `https://${host}:443/`,
       allowedOrigin: [primaryDomain, host],
+      // Dedicated service/folder/binary identity so OpenMeerkat Remote runs
+      // cleanly side-by-side with any pre-existing stock MeshCentral agent.
+      agentCustomization: {
+        displayName: agentDisplayName,
+        description: "OpenMeerkat tenant-isolated remote support service",
+        companyName: agentCompanyName,
+        serviceName: agentServiceName,
+        fileName: agentFileName,
+      },
     },
   },
 };
@@ -50,7 +64,7 @@ if (loginKey && loginKey.length === 160) {
 }
 
 fs.writeFileSync("/opt/meshcentral/meshcentral-data/config.json", JSON.stringify(cfg, null, 2));
-console.log("[MeshCentral] Wrote config.json for host:", host);
+console.log("[MeshCentral] Wrote config.json for host:", host, "service:", agentServiceName);
 JS
 
 # Ensure internal OpenMeerkat Hub service admin exists (idempotent)

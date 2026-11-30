@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from hub.config import get_settings
 from hub.main import create_app
 from hub.services.meshcentral import (
+    build_install_commands,
     build_session_url,
     decode_login_token,
     encode_login_token,
@@ -78,6 +79,16 @@ class MeshCentralRemoteAccessTest(unittest.TestCase):
         self.assertIn("viewmode=11", url)
         self.assertNotIn("%40", url)
         self.assertNotIn("%24", url)
+
+    def test_install_commands_use_side_by_side_service_identity(self) -> None:
+        settings = get_settings().model_copy(
+            update={"meshcentral_public_url": "https://remote.openmeerkat.com"}
+        )
+        cmds = build_install_commands("a" * 64, settings)
+        self.assertIn("--meshServiceName=openmeerkat-mesh", cmds["windows_ps1"])
+        self.assertIn("--companyName=OpenMeerkat", cmds["windows_ps1"])
+        self.assertIn("openmeerkat-mesh.exe", cmds["windows_ps1"])
+        self.assertIn("unzip", cmds["macos_sh"])
 
     def test_tenant_isolation_and_addon_entitlement_enforcement(self) -> None:
         key_hex = secrets.token_hex(80)

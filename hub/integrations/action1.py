@@ -471,17 +471,17 @@ def build_meerkat_deploy_script(
             lines.extend(
                 [
                     "",
-                    "# Optional: Install tenant-isolated OpenMeerkat Remote Access (MeshAgent)",
+                    "# Optional: Install tenant-isolated OpenMeerkat Remote Access (side-by-side MeshAgent)",
                     f"$MeshServer = '{ps_mesh_url}'",
                     f"$MeshGroupHex = '{ps_mesh_hex}'",
                     "$MeshAgentId = if ($Arch -eq 'arm64') { 43 } else { 4 }",
                     "$MeshTmp = Join-Path $env:TEMP 'omk-meshagent'",
                     "New-Item -ItemType Directory -Force -Path $MeshTmp | Out-Null",
-                    "Invoke-WebRequest -UseBasicParsing -Uri \"$MeshServer/meshagents?id=$MeshAgentId\" -OutFile (Join-Path $MeshTmp 'meshagent.exe')",
-                    "Invoke-WebRequest -UseBasicParsing -Uri \"$MeshServer/meshsettings?id=$MeshGroupHex\" -OutFile (Join-Path $MeshTmp 'meshagent.msh')",
-                    "& (Join-Path $MeshTmp 'meshagent.exe') -fullinstall",
+                    "Invoke-WebRequest -UseBasicParsing -Uri \"$MeshServer/meshagents?id=$MeshAgentId\" -OutFile (Join-Path $MeshTmp 'openmeerkat-mesh.exe')",
+                    "Invoke-WebRequest -UseBasicParsing -Uri \"$MeshServer/meshsettings?id=$MeshGroupHex\" -OutFile (Join-Path $MeshTmp 'openmeerkat-mesh.msh')",
+                    "& (Join-Path $MeshTmp 'openmeerkat-mesh.exe') -fullinstall '--meshServiceName=openmeerkat-mesh' '--companyName=OpenMeerkat' '--displayName=OpenMeerkat Remote'",
                     "Remove-Item -Recurse -Force $MeshTmp -ErrorAction SilentlyContinue",
-                    "Write-Output 'OpenMeerkat Remote Access (MeshAgent) installed.'",
+                    "Write-Output 'OpenMeerkat Remote Access (openmeerkat-mesh) installed side-by-side.'",
                 ]
             )
         return norm_platform, "PowerShell", "\n".join(lines) + "\n"

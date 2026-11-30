@@ -1,6 +1,8 @@
 package meshagent
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -15,6 +17,16 @@ import (
 	"runtime"
 	"strings"
 	"time"
+)
+
+const (
+	// Dedicated side-by-side MeshAgent identity matching deploy/meshcentral/entrypoint.sh.
+	// Keeps OpenMeerkat Remote isolated from any pre-existing stock MeshCentral agent
+	// ("Mesh Agent" on Windows / "meshagent" on Linux & macOS).
+	CompanyName = "OpenMeerkat"
+	ServiceName = "openmeerkat-mesh"
+	DisplayName = "OpenMeerkat Remote"
+	FileName    = "openmeerkat-mesh"
 )
 
 var (
@@ -45,38 +57,118 @@ func ValidateInstallParams(serverURL, meshIDHex string) (string, string, error) 
 	return u, hexID, nil
 }
 
-// BinaryPath returns the standard installed MeshAgent binary path for the current OS.
+// BinaryPath returns the installed OpenMeerkat side-by-side MeshAgent binary path
+// for the current OS. It intentionally ignores stock MeshAgent installations
+// ("Mesh Agent" / "meshagent") so OpenMeerkat never collides with or hijacks an
+// endpoint's pre-existing MeshCentral server connection.
 func BinaryPath() string {
-	candidates := candidatePaths()
+	candidates := candidatePathsForOS(runtime.GOOS)
 	for _, p := range candidates {
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			return p
 		}
 	}
-	if p, err := exec.LookPath("meshagent"); err == nil {
+	if p, err := exec.LookPath(FileName); err == nil {
 		return p
 	}
 	return ""
 }
 
 func candidatePaths() []string {
-	switch runtime.GOOS {
+	return candidatePathsForOS(runtime.GOOS)
+}
+
+func candidatePathsForOS(goos string) []string {
+	switch goos {
 	case "windows":
 		return []string{
-			`C:\Program Files\Mesh Agent\MeshAgent.exe`,
-			`C:\Program Files (x86)\Mesh Agent\MeshAgent.exe`,
+			`C:\Program Files\` + CompanyName + `\` + ServiceName + `\` + FileName + `.exe`,
+			`C:\Program Files (x86)\` + CompanyName + `\` + ServiceName + `\` + FileName + `.exe`,
+			`C:\Program Files\` + CompanyName + `\` + ServiceName + `\MeshAgent.exe`,
+			`C:\Program Files (x86)\` + CompanyName + `\` + ServiceName + `\MeshAgent.exe`,
 		}
 	case "darwin":
 		return []string{
-			"/usr/local/mesh_services/meshagent/meshagent",
-			"/Library/Application Support/MeshAgent/meshagent",
+			"/usr/local/mesh_services/" + CompanyName + "/" + ServiceName + "/" + FileName,
+			"/usr/local/mesh_services/" + CompanyName + "/" + ServiceName + "/meshagent",
 		}
 	default:
 		return []string{
-			"/usr/local/mesh_services/meshagent/meshagent",
-			"/usr/local/bin/meshagent",
+			"/usr/local/mesh_services/" + CompanyName + "/" + ServiceName + "/" + FileName,
+			"/usr/local/mesh_services/" + CompanyName + "/" + ServiceName + "/meshagent",
+			"/usr/local/mesh_daemons/" + CompanyName + "/" + ServiceName + "/" + FileName,
+			"/usr/local/mesh_daemons/" + CompanyName + "/" + ServiceName + "/meshagent",
 		}
 	}
+}
+
+func installArgs(goos string) []string {
+	args := []string{"-fullinstall"}
+	if goos == "linux" {
+		args = append(args, "--copy-msh=1")
+	}
+	return append(args,
+		"--meshServiceName="+ServiceName,
+		"--companyName="+CompanyName,
+		"--displayName="+DisplayName,
+	)
+}
+
+func uninstallArgs() []string {
+	return []string{
+		"-fulluninstall",
+		"--meshServiceName=" + ServiceName,
+	}
+}
+
+// resolveMacOSPkg returns a path to a .pkg ready for macOS `installer -pkg`.
+// Recent MeshCentral releases wrap the customized macOS .pkg (and Uninstall.command)
+// in a ZIP archive; older releases serve the raw .pkg directly.
+func resolveMacOSPkg(downloadPath, tmpDir string) (string, error) {
+	f, err := os.Open(downloadPath)
+	if err != nil {
+		return "", err
+	}
+	magic := make([]byte, 4)
+	n, _ := io.ReadFull(f, magic)
+	f.Close()
+
+	if n < 4 || !bytes.Equal(magic, []byte{'P', 'K', 0x03, 0x04}) {
+		return downloadPath, nil
+	}
+
+	zr, err := zip.OpenReader(downloadPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to open macOS MeshAgent zip archive: %w", err)
+	}
+	defer zr.Close()
+
+	for _, zf := range zr.File {
+		if zf.FileInfo().IsDir() || !strings.HasSuffix(strings.ToLower(zf.Name), ".pkg") {
+			continue
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			return "", err
+		}
+		outPath := filepath.Join(tmpDir, filepath.Base(zf.Name))
+		outFile, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			rc.Close()
+			return "", err
+		}
+		_, copyErr := io.Copy(outFile, io.LimitReader(rc, 64*1024*1024))
+		rc.Close()
+		closeErr := outFile.Close()
+		if copyErr != nil {
+			return "", copyErr
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+		return outPath, nil
+	}
+	return "", fmt.Errorf("macOS MeshAgent zip archive did not contain a .pkg installer")
 }
 
 // DetectNodeID queries an installed MeshAgent for its MeshCentral node identifier.
@@ -209,15 +301,15 @@ func Install(ctx context.Context, serverURL, meshIDHex string) (map[string]inter
 		if err != nil {
 			return nil, err
 		}
-		binPath := filepath.Join(tmpDir, "meshagent")
-		mshPath := filepath.Join(tmpDir, "meshagent.msh")
+		binPath := filepath.Join(tmpDir, FileName)
+		mshPath := filepath.Join(tmpDir, FileName+".msh")
 		if err := downloadToFile(ctx, fmt.Sprintf("%s/meshagents?id=%d", base, agentID), binPath, 0o755); err != nil {
 			return nil, err
 		}
 		if err := downloadToFile(ctx, fmt.Sprintf("%s/meshsettings?id=%s", base, hexID), mshPath, 0o600); err != nil {
 			return nil, err
 		}
-		cmd := exec.CommandContext(ctx, binPath, "-fullinstall")
+		cmd := exec.CommandContext(ctx, binPath, installArgs("linux")...)
 		cmd.Dir = tmpDir
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -228,19 +320,23 @@ func Install(ctx context.Context, serverURL, meshIDHex string) (map[string]inter
 		if err != nil {
 			return nil, err
 		}
-		exePath := filepath.Join(tmpDir, "meshagent.exe")
+		exePath := filepath.Join(tmpDir, FileName+".exe")
 		dlURL := fmt.Sprintf("%s/meshagents?id=%d&meshid=%s&installflags=0", base, agentID, hexID)
 		if err := downloadToFile(ctx, dlURL, exePath, 0o755); err != nil {
 			return nil, err
 		}
-		out, err := exec.CommandContext(ctx, exePath, "-fullinstall").CombinedOutput()
+		out, err := exec.CommandContext(ctx, exePath, installArgs("windows")...).CombinedOutput()
 		if err != nil {
 			return nil, fmt.Errorf("meshagent.exe -fullinstall failed: %w (%s)", err, strings.TrimSpace(string(out)))
 		}
 	case "darwin":
-		pkgPath := filepath.Join(tmpDir, "meshagent.pkg")
+		dlPath := filepath.Join(tmpDir, FileName+".pkg")
 		dlURL := fmt.Sprintf("%s/meshagents?id=10005&meshid=%s&installflags=0", base, hexID)
-		if err := downloadToFile(ctx, dlURL, pkgPath, 0o644); err != nil {
+		if err := downloadToFile(ctx, dlURL, dlPath, 0o644); err != nil {
+			return nil, err
+		}
+		pkgPath, err := resolveMacOSPkg(dlPath, tmpDir)
+		if err != nil {
 			return nil, err
 		}
 		out, err := exec.CommandContext(ctx, "installer", "-pkg", pkgPath, "-target", "/").CombinedOutput()
@@ -256,6 +352,7 @@ func Install(ctx context.Context, serverURL, meshIDHex string) (map[string]inter
 	nodeID := DetectNodeID(ctx)
 	return map[string]interface{}{
 		"installed":    true,
+		"service_name": ServiceName,
 		"server_url":   base,
 		"mesh_id_hex":  hexID,
 		"mesh_node_id": nodeID,
@@ -264,8 +361,9 @@ func Install(ctx context.Context, serverURL, meshIDHex string) (map[string]inter
 	}, nil
 }
 
-// EnsureInstalled checks whether MeshAgent is already installed on this host
-// and installs it into the tenant-isolated MeshCentral group if missing.
+// EnsureInstalled checks whether OpenMeerkat's dedicated side-by-side MeshAgent is
+// already installed on this host and installs it into the tenant-isolated MeshCentral
+// group if missing. Any pre-existing stock MeshCentral agent is left untouched.
 func EnsureInstalled(ctx context.Context, serverURL, meshIDHex string) (string, bool, error) {
 	if existing := DetectNodeID(ctx); existing != "" {
 		return existing, false, nil
@@ -278,19 +376,21 @@ func EnsureInstalled(ctx context.Context, serverURL, meshIDHex string) (string, 
 	return nodeID, true, nil
 }
 
-// Uninstall cleanly removes the local MeshAgent service.
+// Uninstall cleanly removes OpenMeerkat's dedicated side-by-side MeshAgent service
+// without affecting any pre-existing stock MeshCentral agent on the host.
 func Uninstall(ctx context.Context) (map[string]interface{}, error) {
 	bin := BinaryPath()
 	if bin == "" {
-		return map[string]interface{}{"uninstalled": true, "was_installed": false}, nil
+		return map[string]interface{}{"uninstalled": true, "was_installed": false, "service_name": ServiceName}, nil
 	}
-	out, err := exec.CommandContext(ctx, bin, "-fulluninstall").CombinedOutput()
+	out, err := exec.CommandContext(ctx, bin, uninstallArgs()...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("meshagent -fulluninstall failed: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return map[string]interface{}{
 		"uninstalled":   true,
 		"was_installed": true,
+		"service_name":  ServiceName,
 		"output":        strings.TrimSpace(string(out)),
 	}, nil
 }

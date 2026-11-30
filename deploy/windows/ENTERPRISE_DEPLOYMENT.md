@@ -24,7 +24,7 @@ msiexec /i OpenMeerkat-Agent-x64.msi /qn ^
   MESH_ID_HEX="YOUR_64_HEX_TENANT_MESH_GROUP_ID"
 ```
 
-> When `MESH_ID_HEX` is provided, the `OpenMeerkatAgent` LocalSystem service automatically installs and enrolls the official **MeshAgent** Windows service into your tenant's isolated MeshCentral device group on first start. Omit `MESH_ID_HEX` if you want monitoring only.
+> When `MESH_ID_HEX` is provided, the `OpenMeerkatAgent` LocalSystem service automatically installs and enrolls a dedicated side-by-side **OpenMeerkat Remote** (`openmeerkat-mesh`) Windows service under `C:\Program Files\OpenMeerkat\openmeerkat-mesh\` into your tenant's isolated MeshCentral device group on first start. Any pre-existing stock MeshCentral agent (`Mesh Agent`) on the machine is left untouched. Omit `MESH_ID_HEX` if you want monitoring only.
 
 ### Desktop GUI App (Locked to Your Hub)
 ```powershell

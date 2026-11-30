@@ -484,12 +484,16 @@ def build_install_commands(
         ),
         "macos_sh": (
             f'curl -fsSL "{base}/meshagents?id=10005&meshid={mesh_group_hex}&installflags=0" '
-            f'-o /tmp/meshagent-macos.pkg && sudo installer -pkg /tmp/meshagent-macos.pkg -target /'
+            f'-o /tmp/openmeerkat-mesh-macos.dl '
+            f'&& (unzip -oq /tmp/openmeerkat-mesh-macos.dl -d /tmp/omk-mesh-pkg 2>/dev/null '
+            f'&& sudo installer -pkg "$(ls /tmp/omk-mesh-pkg/*.pkg | head -n1)" -target / '
+            f'|| sudo installer -pkg /tmp/openmeerkat-mesh-macos.dl -target /)'
         ),
         "windows_ps1": (
             f'Invoke-WebRequest -Uri "{base}/meshagents?id=4&meshid={mesh_group_hex}&installflags=0" '
-            f'-OutFile "$env:TEMP\\meshagent64.exe"; '
-            f'Start-Process -FilePath "$env:TEMP\\meshagent64.exe" -ArgumentList "-fullinstall" -Wait'
+            f'-OutFile "$env:TEMP\\openmeerkat-mesh.exe"; '
+            f'Start-Process -FilePath "$env:TEMP\\openmeerkat-mesh.exe" '
+            f'-ArgumentList \'-fullinstall\', \'--meshServiceName=openmeerkat-mesh\', \'--companyName=OpenMeerkat\', \'--displayName="OpenMeerkat Remote"\' -Wait'
         ),
         "msh_url": f"{base}/meshsettings?id={mesh_group_hex}",
         "host": host,

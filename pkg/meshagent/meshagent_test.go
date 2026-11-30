@@ -1,6 +1,12 @@
 package meshagent
 
-import "testing"
+import (
+	"archive/zip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestValidateInstallParams(t *testing.T) {
 	validHex := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -75,5 +81,81 @@ func TestWindowsAgentID(t *testing.T) {
 	}
 	if _, err := WindowsAgentID("riscv64"); err == nil {
 		t.Fatal("expected unsupported windows arch error")
+	}
+}
+
+func TestSideBySideCandidatePathsExcludeStockMeshAgent(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		paths := candidatePathsForOS(goos)
+		if len(paths) == 0 {
+			t.Fatalf("expected non-empty candidate paths for %s", goos)
+		}
+		for _, p := range paths {
+			if !strings.Contains(p, CompanyName) || !strings.Contains(p, ServiceName) {
+				t.Fatalf("candidate path %q for %s must stay scoped to %s/%s", p, goos, CompanyName, ServiceName)
+			}
+			if strings.Contains(p, `Program Files\Mesh Agent`) || strings.Contains(p, "/usr/local/mesh_services/meshagent/") {
+				t.Fatalf("candidate path %q for %s collides with stock MeshAgent", p, goos)
+			}
+		}
+	}
+}
+
+func TestSideBySideInstallAndUninstallArgs(t *testing.T) {
+	winArgs := strings.Join(installArgs("windows"), " ")
+	for _, want := range []string{"-fullinstall", "--meshServiceName=" + ServiceName, "--companyName=" + CompanyName, "--displayName=" + DisplayName} {
+		if !strings.Contains(winArgs, want) {
+			t.Fatalf("windows installArgs missing %q: %s", want, winArgs)
+		}
+	}
+
+	linArgs := strings.Join(installArgs("linux"), " ")
+	if !strings.Contains(linArgs, "--copy-msh=1") || !strings.Contains(linArgs, "--meshServiceName="+ServiceName) {
+		t.Fatalf("linux installArgs unexpected: %s", linArgs)
+	}
+
+	unArgs := strings.Join(uninstallArgs(), " ")
+	if !strings.Contains(unArgs, "-fulluninstall") || !strings.Contains(unArgs, "--meshServiceName="+ServiceName) {
+		t.Fatalf("uninstallArgs unexpected: %s", unArgs)
+	}
+}
+
+func TestResolveMacOSPkgHandlesRawAndZip(t *testing.T) {
+	tmp := t.TempDir()
+
+	rawPkg := filepath.Join(tmp, "direct.pkg")
+	if err := os.WriteFile(rawPkg, []byte("xar!dummy-pkg"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotRaw, err := resolveMacOSPkg(rawPkg, tmp)
+	if err != nil || gotRaw != rawPkg {
+		t.Fatalf("expected raw pkg path %q, got %q (err=%v)", rawPkg, gotRaw, err)
+	}
+
+	zipPath := filepath.Join(tmp, "bundle.zip")
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	w1, _ := zw.Create("Uninstall.command")
+	_, _ = w1.Write([]byte("#!/bin/sh\n"))
+	w2, _ := zw.Create("openmeerkat-mesh.pkg")
+	_, _ = w2.Write([]byte("xar!extracted-pkg"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	zf.Close()
+
+	gotZip, err := resolveMacOSPkg(zipPath, tmp)
+	if err != nil {
+		t.Fatalf("resolveMacOSPkg zip failed: %v", err)
+	}
+	if filepath.Base(gotZip) != "openmeerkat-mesh.pkg" {
+		t.Fatalf("expected extracted pkg name openmeerkat-mesh.pkg, got %q", gotZip)
+	}
+	data, err := os.ReadFile(gotZip)
+	if err != nil || string(data) != "xar!extracted-pkg" {
+		t.Fatalf("unexpected extracted pkg contents: %q (%v)", string(data), err)
 	}
 }

@@ -21,6 +21,7 @@ func (m *meerkatWindowsService) Execute(_ []string, r <-chan svc.ChangeRequest, 
 	s <- svc.Status{State: svc.StartPending}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

@@ -498,6 +498,8 @@ class Action1ApiAndMcpTest(unittest.TestCase):
         self.assertIn("$AuthToken = 'cpa_test_tok_123'", win)
         self.assertIn("$MeshGroupHex = '" + ("a" * 64) + "'", win)
         self.assertIn("-fullinstall", win)
+        self.assertIn("--meshServiceName=openmeerkat-mesh", win)
+        self.assertIn("--companyName=OpenMeerkat", win)
 
         plat_l, lang_l, lin = build_meerkat_deploy_script(
             platform="Linux",
