@@ -1,0 +1,8 @@
+# OpenMeerkat Open-Source Plugin Marketplace
+
+> Browse MIT-licensed community monitoring plugins for the OpenMeerkat Go Edge Agent (GPUs, Ollama local LLMs, databases, reverse proxies, VPNs, UPS units, and homelab services).
+
+## Public Pages
+- [Open-Source Plugin Marketplace](https://app.openmeerkat.com/marketplace): Full catalog of open-source collector plugins with Linux, macOS, and Windows install commands and recommended alert rules.
+- [OpenMeerkat Main Site](https://openmeerkat.com/): Self-hosted and managed cloud fleet monitoring Hub.
+- [GitHub Plugin Registry](https://github.com/fortytwo-oclock/meerkat42/tree/master/plugins): Open-source plugin manifests and contribution guide.

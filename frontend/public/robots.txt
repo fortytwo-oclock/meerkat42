@@ -1,4 +1,41 @@
-# OpenMeerkat Cloud Control Plane (authenticated app shell — intentionally noindex)
-# Public marketing & documentation live at https://openmeerkat.com/
 User-agent: *
-Disallow: /
+Allow: /marketplace
+Disallow: /portal
+Disallow: /admin
+Disallow: /remote
+Disallow: /settings
+Disallow: /nodes
+Disallow: /map
+Disallow: /auth
+Disallow: /login
+Disallow: /signup
+Disallow: /api/
+
+User-agent: GPTBot
+Allow: /marketplace
+Disallow: /portal
+Disallow: /admin
+Disallow: /remote
+Disallow: /settings
+Disallow: /nodes
+Disallow: /api/
+
+User-agent: ClaudeBot
+Allow: /marketplace
+Disallow: /portal
+Disallow: /admin
+Disallow: /remote
+Disallow: /settings
+Disallow: /nodes
+Disallow: /api/
+
+User-agent: PerplexityBot
+Allow: /marketplace
+Disallow: /portal
+Disallow: /admin
+Disallow: /remote
+Disallow: /settings
+Disallow: /nodes
+Disallow: /api/
+
+Sitemap: https://app.openmeerkat.com/sitemap.xml

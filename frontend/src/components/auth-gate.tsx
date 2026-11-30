@@ -15,11 +15,13 @@ import {
 } from "@/components/clerk-provider-bridge";
 
 const PUBLIC_PATHS = new Set(["/login", "/signup", "/auth/mobile"]);
+const PUBLIC_BROWSABLE_PATHS = new Set(["/marketplace"]);
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isPublicRoute = PUBLIC_PATHS.has(pathname || "");
+  const isPublicBrowsable = PUBLIC_BROWSABLE_PATHS.has(pathname || "");
 
   const [status, setStatus] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
   const [principal, setPrincipal] = useState<PrincipalInfo | null>(null);
@@ -125,6 +127,55 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // Dedicated /login and /signup routes handle their own full-page experience.
   if (isPublicRoute) {
     return <>{children}</>;
+  }
+
+  // Publicly browsable & indexable routes (e.g. /marketplace) render full SSR
+  // content immediately for visitors and search crawlers; authenticated sessions
+  // seamlessly receive the full Control Plane navigation bar below.
+  if (isPublicBrowsable && status !== "authenticated") {
+    return (
+      <>
+        <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-2.5 sm:px-6">
+            <div className="flex items-center gap-4">
+              <a
+                href="https://openmeerkat.com"
+                className="text-sm font-semibold tracking-tight hover:text-primary"
+              >
+                {productName}
+              </a>
+              <nav className="flex items-center gap-3 text-xs text-muted-foreground">
+                <a href="https://openmeerkat.com" className="hover:text-foreground">
+                  Home
+                </a>
+                <Link href="/marketplace" className="font-medium text-foreground">
+                  Plugin Marketplace
+                </Link>
+                <a
+                  href="https://github.com/fortytwo-oclock/meerkat42"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-foreground"
+                >
+                  GitHub
+                </a>
+              </nav>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link href="/login">
+                <Button variant="ghost" size="sm">
+                  Sign In
+                </Button>
+              </Link>
+              <Link href="/signup">
+                <Button size="sm">Start Free</Button>
+              </Link>
+            </div>
+          </div>
+        </header>
+        {children}
+      </>
+    );
   }
 
   if (status === "checking") {
