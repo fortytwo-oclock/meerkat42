@@ -743,7 +743,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
     var group = _groupCtrl.text.trim().isEmpty ? 'default' : _groupCtrl.text.trim();
 
     if (rawInput.toLowerCase().startsWith('meerkat42://')) {
-      final parsed = HubConnectionConfig.fromPairingUri(rawInput);
+      final parsed = HubConnectionConfig.tryParseEnrollmentUri(rawInput);
       if (parsed == null || parsed.enrollmentToken.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
