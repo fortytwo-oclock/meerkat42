@@ -541,9 +541,12 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
       <main className="min-h-screen bg-[#070b14] text-slate-50">
         <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 ring-1 ring-emerald-500/40">
-              <Compass className="h-5 w-5 text-emerald-400" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icons/icon-192.png"
+              alt="Meerkat Circle"
+              className="h-9 w-9 rounded-xl ring-1 ring-orange-400/30"
+            />
             <div>
               <span className="text-base font-bold tracking-tight text-white">
                 Meerkat Circle
@@ -697,9 +700,12 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
       <main className="min-h-screen bg-[#070b14] text-slate-50">
         <header className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 ring-1 ring-emerald-500/40">
-              <Compass className="h-5 w-5 text-emerald-400" />
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icons/icon-192.png"
+              alt="Meerkat Circle"
+              className="h-9 w-9 rounded-xl ring-1 ring-orange-400/30"
+            />
             <div>
               <p className="text-sm font-bold text-white">Meerkat Circle</p>
               <p className="text-[11px] text-slate-400">{me?.email}</p>

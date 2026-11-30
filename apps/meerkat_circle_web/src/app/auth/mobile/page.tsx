@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Compass, ExternalLink } from "lucide-react";
+import { CheckCircle2, ExternalLink } from "lucide-react";
 import { CircleAuthCard } from "@/components/circle-auth-card";
 import { circleApi } from "@/lib/circle-api";
 
@@ -82,8 +82,13 @@ function MobileAuthContent() {
     <main className="flex min-h-screen items-center justify-center bg-[#070b14] p-4 sm:p-6">
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-[#0d1321] p-6 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Compass className="h-5 w-5 text-emerald-400" />
+          <div className="flex items-center gap-2.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/icons/icon-192.png"
+              alt="Meerkat Circle"
+              className="h-8 w-8 rounded-lg ring-1 ring-orange-400/30"
+            />
             <h1 className="text-lg font-bold text-white">Meerkat Circle Sign-In</h1>
           </div>
           <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
