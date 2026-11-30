@@ -50,6 +50,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   String? _pendingAuthPollToken;
   Timer? _browserAuthPollTimer;
   bool _createAccountMode = false;
+  bool _otpSent = false;
   bool _billingYearly = false;
   bool _storeBusy = false;
   bool _agentBusy = false;
@@ -61,11 +62,19 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   String? _signedInLabel;
   String? _error;
 
+  /// True when the device is paired with a write-only Agent Enrollment Token and
+  /// has no owner/operator session — hides Fleet & Alerts so this device only
+  /// monitors itself without seeing other devices.
+  bool get _isMonitorOnlyMode =>
+      _config.operatorToken.isEmpty && _config.enrollmentToken.isNotEmpty;
+
   final _hubUrlCtrl = TextEditingController(text: 'https://app.openmeerkat.com');
   final _displayNameCtrl = TextEditingController();
   final _workspaceCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _otpCodeCtrl = TextEditingController();
+  final _monitorOnlyTokenCtrl = TextEditingController();
   final _operatorTokenCtrl = TextEditingController();
   final _enrollTokenCtrl = TextEditingController();
   final _groupCtrl = TextEditingController(text: 'default');
@@ -285,6 +294,8 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
     _workspaceCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _otpCodeCtrl.dispose();
+    _monitorOnlyTokenCtrl.dispose();
     _operatorTokenCtrl.dispose();
     _enrollTokenCtrl.dispose();
     _groupCtrl.dispose();
@@ -614,6 +625,183 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
     }
   }
 
+  Future<void> _sendEmailOtp() async {
+    final hubUrl = _hubUrlCtrl.text.trim().isEmpty
+        ? 'https://app.openmeerkat.com'
+        : _hubUrlCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter your email address first.')),
+      );
+      return;
+    }
+    setState(() {
+      _signingIn = true;
+      _error = null;
+    });
+    try {
+      final client = HubClient(
+        config: HubConnectionConfig(hubBaseUrl: hubUrl, operatorToken: ''),
+      );
+      await client.startEmailOtp(email: email);
+      if (!mounted) return;
+      setState(() {
+        _otpSent = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Sent a 6-digit sign-in code to $email')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not send code: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _signingIn = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _verifyEmailOtp() async {
+    final hubUrl = _hubUrlCtrl.text.trim().isEmpty
+        ? 'https://app.openmeerkat.com'
+        : _hubUrlCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final code = _otpCodeCtrl.text.trim();
+    if (email.isEmpty || code.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter the 6-digit code from your email.')),
+      );
+      return;
+    }
+    setState(() {
+      _signingIn = true;
+      _error = null;
+    });
+    try {
+      final client = HubClient(
+        config: HubConnectionConfig(hubBaseUrl: hubUrl, operatorToken: ''),
+      );
+      final res = await client.verifyEmailOtp(email: email, code: code);
+      if (!mounted) return;
+      setState(() {
+        _config = _config.copyWith(
+          hubBaseUrl: hubUrl,
+          operatorToken: res.token,
+        );
+        _hubUrlCtrl.text = hubUrl;
+        _operatorTokenCtrl.text = res.token;
+        _signedInLabel = '${res.tenantName} (${res.email})';
+        _otpSent = false;
+        _otpCodeCtrl.clear();
+        _passwordCtrl.clear();
+        _createAccountMode = false;
+        _selectedIndex = 0;
+      });
+      await _persistLocalConfig();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Signed in to ${res.tenantName} as ${res.email}')),
+      );
+      await _refreshAll();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Invalid or expired code: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _signingIn = false;
+        });
+      }
+    }
+  }
+
+  /// Connects this device using ONLY a write-only Agent Enrollment Token (or
+  /// `meerkat42://enroll?...` URI) with NO owner/operator login, hiding the
+  /// Fleet & Alerts tabs so this machine cannot view other fleet devices.
+  Future<void> _activateMonitorOnlyMode() async {
+    final rawInput = _monitorOnlyTokenCtrl.text.trim();
+    if (rawInput.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Paste an Agent Enrollment Token or meerkat42://enroll URI.'),
+        ),
+      );
+      return;
+    }
+
+    var hubUrl = _hubUrlCtrl.text.trim().isEmpty
+        ? 'https://app.openmeerkat.com'
+        : _hubUrlCtrl.text.trim();
+    var enrollToken = rawInput;
+    var group = _groupCtrl.text.trim().isEmpty ? 'default' : _groupCtrl.text.trim();
+
+    if (rawInput.toLowerCase().startsWith('meerkat42://')) {
+      final parsed = HubConnectionConfig.fromPairingUri(rawInput);
+      if (parsed == null || parsed.enrollmentToken.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Invalid enrollment URI. Expected meerkat42://enroll?hub=...&token=...'),
+          ),
+        );
+        return;
+      }
+      hubUrl = parsed.hubBaseUrl;
+      enrollToken = parsed.enrollmentToken;
+      group = parsed.clientGroup;
+    }
+
+    setState(() {
+      _config = _config.copyWith(
+        hubBaseUrl: hubUrl,
+        operatorToken: '',
+        enrollmentToken: enrollToken,
+        clientGroup: group,
+      );
+      _hubUrlCtrl.text = hubUrl;
+      _operatorTokenCtrl.clear();
+      _enrollTokenCtrl.text = enrollToken;
+      _groupCtrl.text = group;
+      _monitorOnlyTokenCtrl.clear();
+      _signedInLabel = null;
+      _nodes = const [];
+      _alerts = const [];
+      _selectedIndex = 0; // Index 0 in Monitor-Only mode is "This Device"
+    });
+    await _persistLocalConfig();
+    await _toggleAgent(true);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Monitor-Only Mode active — reporting this device only (other devices hidden).'),
+      ),
+    );
+  }
+
+  Future<void> _signOutAccount() async {
+    setState(() {
+      _config = _config.copyWith(operatorToken: '');
+      _operatorTokenCtrl.clear();
+      _signedInLabel = null;
+      _nodes = const [];
+      _alerts = const [];
+      _otpSent = false;
+      _otpCodeCtrl.clear();
+      _selectedIndex = _isMonitorOnlyMode ? 0 : 3;
+    });
+    await _persistLocalConfig();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Signed out of fleet account.')),
+    );
+  }
+
   Future<void> _promptDeleteAccount() async {
     final pwdCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
@@ -902,46 +1090,76 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
     final width = MediaQuery.sizeOf(context).width;
     final useRail = width >= 600;
     final extendRail = width >= 1120;
-    const destinations = [
-      NavigationDestination(
-        icon: Icon(Icons.dns_outlined),
-        selectedIcon: Icon(Icons.dns),
-        label: 'Fleet',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.notifications_outlined),
-        selectedIcon: Icon(Icons.notifications_active),
-        label: 'Alerts',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.devices_outlined),
-        selectedIcon: Icon(Icons.devices),
-        label: 'This Device',
-      ),
-      NavigationDestination(
-        icon: Icon(Icons.settings_outlined),
-        selectedIcon: Icon(Icons.settings),
-        label: 'Connect',
-      ),
-    ];
+    final monitorOnly = _isMonitorOnlyMode;
+    final destinations = monitorOnly
+        ? const [
+            NavigationDestination(
+              icon: Icon(Icons.devices_outlined),
+              selectedIcon: Icon(Icons.devices),
+              label: 'This Device',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings),
+              label: 'Connect',
+            ),
+          ]
+        : const [
+            NavigationDestination(
+              icon: Icon(Icons.dns_outlined),
+              selectedIcon: Icon(Icons.dns),
+              label: 'Fleet',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.notifications_outlined),
+              selectedIcon: Icon(Icons.notifications_active),
+              label: 'Alerts',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.devices_outlined),
+              selectedIcon: Icon(Icons.devices),
+              label: 'This Device',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings),
+              label: 'Connect',
+            ),
+          ];
 
-    final pages = [
-      _buildFleetView(),
-      _buildAlertsView(),
-      _constrainReadable(_buildThisDeviceView()),
-      _constrainReadable(_buildConnectView(), maxWidth: 820),
-    ];
+    final pages = monitorOnly
+        ? [
+            _constrainReadable(_buildThisDeviceView()),
+            _constrainReadable(_buildConnectView(), maxWidth: 820),
+          ]
+        : [
+            _buildFleetView(),
+            _buildAlertsView(),
+            _constrainReadable(_buildThisDeviceView()),
+            _constrainReadable(_buildConnectView(), maxWidth: 820),
+          ];
+
+    final activeIndex = _selectedIndex.clamp(0, pages.length - 1);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('OpenMeerkat'),
         actions: [
+          if (monitorOnly)
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: Chip(
+                avatar: Icon(Icons.shield_outlined, size: 16),
+                label: Text('Monitor-Only'),
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
           if (_config.lockedByMdm)
             const Padding(
               padding: EdgeInsets.only(right: 8),
               child: Chip(label: Text('Enterprise MDM')),
             ),
-          if (_activeTier != 'community')
+          if (!monitorOnly && _activeTier != 'community')
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Chip(
@@ -949,17 +1167,18 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                 visualDensity: VisualDensity.compact,
               ),
             ),
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: _loading ? null : _refreshAll,
-            icon: _loading
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh),
-          ),
+          if (!monitorOnly)
+            IconButton(
+              tooltip: 'Refresh',
+              onPressed: _loading ? null : _refreshAll,
+              icon: _loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh),
+            ),
         ],
       ),
       body: SafeArea(
@@ -967,7 +1186,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
             ? Row(
                 children: [
                   NavigationRail(
-                    selectedIndex: _selectedIndex,
+                    selectedIndex: activeIndex,
                     extended: extendRail,
                     onDestinationSelected: (i) => setState(() => _selectedIndex = i),
                     labelType: extendRail
@@ -984,15 +1203,15 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                         .toList(),
                   ),
                   const VerticalDivider(width: 1),
-                  Expanded(child: pages[_selectedIndex]),
+                  Expanded(child: pages[activeIndex]),
                 ],
               )
-            : pages[_selectedIndex],
+            : pages[activeIndex],
       ),
       bottomNavigationBar: useRail
           ? null
           : NavigationBar(
-              selectedIndex: _selectedIndex,
+              selectedIndex: activeIndex,
               onDestinationSelected: (i) => setState(() => _selectedIndex = i),
               destinations: destinations,
             ),
@@ -1791,11 +2010,69 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
               children: [
                 Row(
                   children: [
+                    const Icon(Icons.shield_outlined, size: 20),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Monitor This Device Only (No Password)',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (_isMonitorOnlyMode)
+                      const Chip(
+                        label: Text('Active'),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _isMonitorOnlyMode
+                      ? 'This device is reporting telemetry with a write-only Agent Enrollment Token. Fleet & Alerts tabs are hidden so other devices stay private.'
+                      : 'Want to monitor this machine without signing in or exposing your other devices? Paste a write-only Agent Enrollment Token (from Settings → Devices & Tokens) or a meerkat42://enroll link.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _monitorOnlyTokenCtrl,
+                  enabled: !_config.lockedByMdm && !_agentBusy,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Agent Enrollment Token or meerkat42://enroll URI',
+                    hintText: 'mk_agent_… or meerkat42://enroll?hub=…&token=…',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  onPressed: _config.lockedByMdm || _agentBusy
+                      ? null
+                      : _activateMonitorOnlyMode,
+                  icon: const Icon(Icons.sensors, size: 18),
+                  label: Text(
+                    _isMonitorOnlyMode
+                        ? 'Update Monitor-Only Token'
+                        : 'Start Monitoring This Device Only',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
                     Expanded(
                       child: Text(
                         _createAccountMode
                             ? 'Create Free OpenMeerkat Account'
-                            : 'Sign In to OpenMeerkat Cloud',
+                            : 'Full Fleet Sign-In (SSO / Passwordless / Password)',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -1817,7 +2094,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                       ? 'Signed in as $_signedInLabel · Active plan: ${_activeTier.toUpperCase()}'
                       : _createAccountMode
                           ? 'Start free with up to 3 devices. Upgrade anytime via $storeLabel.'
-                          : 'Sign in with your OpenMeerkat Cloud or Dedicated Box account.',
+                          : 'Sign in with Google, Apple, Passkey, 6-digit Email Code, or password to view and manage your entire fleet.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
@@ -1870,7 +2147,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: Text(
-                          'or Hub email & password',
+                          'or in-app 6-digit email code / password',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ),
@@ -1922,40 +2199,82 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                     border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _passwordCtrl,
-                  enabled: !_signingIn,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: _createAccountMode
-                        ? 'Password (min 8 characters)'
-                        : 'Password',
-                    border: const OutlineInputBorder(),
+                if (_otpSent && !_createAccountMode) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _otpCodeCtrl,
+                    enabled: !_signingIn,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: const InputDecoration(
+                      labelText: '6-Digit Email Sign-In Code',
+                      hintText: '123456',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
+                ] else ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _passwordCtrl,
+                    enabled: !_signingIn,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      labelText: _createAccountMode
+                          ? 'Password (min 8 characters)'
+                          : 'Password (leave blank for 6-digit email code)',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    FilledButton(
-                      onPressed: _signingIn
-                          ? null
-                          : (_createAccountMode
-                              ? _registerWithPassword
-                              : _signInWithPassword),
-                      child: Text(
-                        _signingIn
-                            ? (_createAccountMode ? 'Creating account…' : 'Signing in…')
-                            : (_createAccountMode ? 'Create Free Account' : 'Sign In'),
+                    if (_otpSent && !_createAccountMode) ...[
+                      FilledButton(
+                        onPressed: _signingIn ? null : _verifyEmailOtp,
+                        child: Text(_signingIn ? 'Verifying…' : 'Verify 6-Digit Code'),
                       ),
-                    ),
-                    if (_config.operatorToken.isNotEmpty)
+                      OutlinedButton(
+                        onPressed: _signingIn
+                            ? null
+                            : () => setState(() {
+                                  _otpSent = false;
+                                  _otpCodeCtrl.clear();
+                                }),
+                        child: const Text('Use Password Instead'),
+                      ),
+                    ] else ...[
+                      FilledButton(
+                        onPressed: _signingIn
+                            ? null
+                            : (_createAccountMode
+                                ? _registerWithPassword
+                                : _signInWithPassword),
+                        child: Text(
+                          _signingIn
+                              ? (_createAccountMode ? 'Creating account…' : 'Signing in…')
+                              : (_createAccountMode ? 'Create Free Account' : 'Sign In'),
+                        ),
+                      ),
+                      if (!_createAccountMode)
+                        FilledButton.tonalIcon(
+                          onPressed: _signingIn ? null : _sendEmailOtp,
+                          icon: const Icon(Icons.mark_email_read_outlined, size: 18),
+                          label: const Text('Email 6-Digit Code'),
+                        ),
+                    ],
+                    if (_config.operatorToken.isNotEmpty) ...[
+                      OutlinedButton(
+                        onPressed: _signOutAccount,
+                        child: const Text('Sign Out'),
+                      ),
                       OutlinedButton(
                         onPressed: _promptDeleteAccount,
                         child: const Text('Delete Account'),
                       ),
+                    ],
                   ],
                 ),
               ],
