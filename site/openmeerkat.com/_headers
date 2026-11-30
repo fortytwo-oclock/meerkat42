@@ -1,0 +1,11 @@
+# Cloudflare Pages response headers for openmeerkat.com.
+# Mirrors the live headers as of 2026-11-30, with https://api.openmeerkat.com
+# added to connect-src so the Dedicated Box waitlist form (app.js -> POST
+# https://api.openmeerkat.com/api/waitlist) is no longer blocked by CSP.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://app.openmeerkat.com https://ingest.openmeerkat.com https://api.openmeerkat.com; frame-ancestors 'self'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN

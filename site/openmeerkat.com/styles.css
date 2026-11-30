@@ -993,20 +993,39 @@ button {
 }
 
 .edition-list li {
-  display: grid;
-  grid-template-columns: 1rem 1fr;
-  gap: 0.5rem;
-  align-items: baseline;
+  position: relative;
+  padding-left: 1.5rem;
+  overflow-wrap: anywhere;
 }
 
 .edition-list li::before {
   content: "—";
+  position: absolute;
+  left: 0;
+  top: 0;
   font-family: var(--font-mono);
   color: var(--accent);
 }
 
+.edition-list code {
+  font-size: 0.85em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .edition-card.featured .edition-list li::before {
   color: hsl(24, 82%, 68%);
+}
+
+.edition-card.featured .btn-primary {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.edition-card.featured .btn-primary:hover {
+  background-color: var(--accent-deep);
+  border-color: var(--accent-deep);
 }
 
 .edition-card.featured .btn-secondary {
@@ -1025,7 +1044,7 @@ button {
   display: grid;
   gap: 0.65rem;
   padding-top: 1.15rem;
-  border-top: 1px solid hsla(40, 23%, 96%, 0.14);
+  border-top: 1px solid var(--border);
 }
 
 .waitlist-label {
@@ -1033,7 +1052,7 @@ button {
   font-size: 0.72rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: hsl(35, 18%, 74%);
+  color: var(--ink-secondary);
 }
 
 .waitlist-input,
@@ -1043,21 +1062,22 @@ button {
   font-size: 0.9rem;
   padding: 0.62rem 0.78rem;
   border-radius: var(--radius-sm);
-  border: 1px solid hsla(40, 23%, 96%, 0.22);
-  background: hsla(40, 23%, 96%, 0.08);
-  color: var(--bg);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--ink);
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .waitlist-input::placeholder {
-  color: hsl(35, 14%, 64%);
+  color: var(--ink-muted);
 }
 
 .waitlist-input:focus,
 .waitlist-select:focus {
   outline: none;
-  border-color: hsl(24, 82%, 68%);
-  background: hsla(40, 23%, 96%, 0.13);
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px hsla(18, 72%, 46%, 0.15);
 }
 
 .waitlist-select option {
@@ -1088,15 +1108,15 @@ button {
   font-size: 0.76rem;
   line-height: 1.45;
   min-height: 1.1em;
-  color: hsl(35, 18%, 78%);
+  color: var(--ink-secondary);
 }
 
 .waitlist-status[data-state="ok"] {
-  color: hsl(146, 52%, 72%);
+  color: hsl(146, 52%, 30%);
 }
 
 .waitlist-status[data-state="error"] {
-  color: hsl(12, 86%, 74%);
+  color: hsl(8, 72%, 42%);
 }
 
 .hp-field {
@@ -1150,7 +1170,9 @@ button {
   }
 }
 
-@media (max-width: 740px) {
+/* Collapse the primary nav into the Menu toggle before it collides with the
+   header actions (the full nav + buttons need ~1040px). */
+@media (max-width: 1080px) {
   .site-nav {
     display: none;
     position: absolute;
@@ -1172,7 +1194,9 @@ button {
   .nav-toggle {
     display: inline-flex;
   }
+}
 
+@media (max-width: 740px) {
   .header-actions .btn-secondary {
     display: none;
   }
@@ -1188,6 +1212,32 @@ button {
 
   .node-os {
     display: none;
+  }
+}
+
+/* Keep brand + Start Free + Menu inside narrow phone viewports. */
+@media (max-width: 420px) {
+  .header-inner {
+    gap: 0.75rem;
+  }
+
+  .brand {
+    gap: 0.5rem;
+    font-size: 1.05rem;
+    min-width: 0;
+  }
+
+  .brand-tag {
+    display: none;
+  }
+
+  .header-actions {
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+
+  .header-actions .btn-sm {
+    padding-inline: 0.8rem;
   }
 }
 
