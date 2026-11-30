@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenMeerkat (Beta) — Always on Lookout for Your Apps, Servers &amp; Computers</title>
+  <meta name="description" content="Just like a meerkat stands watch over its family, OpenMeerkat watches over your apps, servers, computers, and mobile devices from one open-source Hub. Now in Public Beta.">
+  <link rel="canonical" href="https://openmeerkat.com/">
+  <meta property="og:site_name" content="OpenMeerkat">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="OpenMeerkat (Beta) — Always on Lookout for Your Fleet">
+  <meta property="og:description" content="Just like a meerkat watches over its family, OpenMeerkat keeps quiet, real-time watch over your apps, servers, computers, and mobile devices. Now in Public Beta.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://openmeerkat.com/">
+  <meta property="og:image" content="https://openmeerkat.com/assets/og-openmeerkat.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="OpenMeerkat sentinel illustration watching over servers, computers, and mobile devices">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="OpenMeerkat (Beta) — Always on Lookout for Your Fleet">
+  <meta name="twitter:description" content="Open-source, self-hostable monitoring Hub and cross-platform Go agent for Linux, macOS, Windows, iOS, and Android.">
+  <meta name="twitter:image" content="https://openmeerkat.com/assets/og-openmeerkat.jpg">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/logo-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "name": "42 O'Clock Studios (Frequency 42 LLC)",
+    "alternateName": "OpenMeerkat",
+    "url": "https://openmeerkat.com/",
+    "logo": "https://openmeerkat.com/assets/logo-512.png",
+    "sameAs": [
+      "https://github.com/fortytwo-oclock/meerkat42",
+      "https://meerkat42.com/",
+      "https://meerkatcircle.app/",
+      "https://meerkatnode.com/"
+    ]
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "url": "https://openmeerkat.com/",
+    "name": "OpenMeerkat",
+    "description": "Open-source server, desktop, and mobile fleet monitoring Hub and cross-platform Go Edge Agent."
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "OpenMeerkat",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, Windows, macOS, iOS, Android",
+    "softwareVersion": "2.1.0",
+    "url": "https://openmeerkat.com/",
+    "downloadUrl": "https://app.openmeerkat.com/downloads/",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" id="brand-home">
+        <img class="brand-mark" src="/assets/logo-64.webp" srcset="/assets/logo-64.webp 64w, /assets/logo-192.webp 192w" sizes="32px" alt="OpenMeerkat logo" width="32" height="32" decoding="async" style="border-radius:8px;object-fit:cover;">
+        <span>OpenMeerkat</span>
+        <span class="brand-tag">Beta</span>
+      </a>
+
+      <nav class="site-nav" id="site-nav" aria-label="Primary navigation">
+        <a href="#beta-status">Beta</a>
+        <a href="#deploy">Deploy</a>
+        <a href="#apps">Apps &amp; Downloads</a>
+        <a href="#mcp">AI &amp; MCP</a>
+        <a href="https://app.openmeerkat.com/marketplace">Plugins</a>
+        <a href="#managed-cloud">Cloud ($5/mo)</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-secondary btn-sm" href="https://app.openmeerkat.com/login" id="header-signin">Sign In</a>
+        <a class="btn btn-primary btn-sm" href="https://app.openmeerkat.com/signup" id="header-try-beta">Start Free</a>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <p class="meta-line">
+            <span class="accent-label">Public Beta</span>
+            <span class="meta-sep">/</span>
+            <span>v2.1 Open Core</span>
+            <span class="meta-sep">/</span>
+            <span>Always on Lookout</span>
+          </p>
+          <h1>Always on lookout for your apps, servers, and computers.</h1>
+          <p class="hero-lead">
+            OpenMeerkat keeps quiet, real-time watch over your Linux servers, Windows PCs, Macs, and phones from one open-source Hub. Run it free on your own server, or start on managed cloud in minutes.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="https://app.openmeerkat.com/signup" id="hero-deploy-btn">Create Free Cloud Workspace</a>
+            <a class="btn btn-secondary" href="#deploy" id="hero-selfhost-btn">Self-Host Free</a>
+            <a class="btn btn-secondary" href="https://github.com/fortytwo-oclock/meerkat42" target="_blank" rel="noopener noreferrer" id="hero-github-btn">GitHub</a>
+          </div>
+          <ul class="hero-facts">
+            <li>Unlimited self-hosted nodes</li>
+            <li>Go agent for Linux, macOS &amp; Windows</li>
+            <li>Offline Ed25519 enterprise licensing</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual">
+          <div class="artwork-frame">
+            <img src="/assets/hero-sentinel.webp" srcset="/assets/hero-sentinel-640.webp 640w, /assets/hero-sentinel.webp 1024w" sizes="(max-width: 768px) 100vw, 512px" alt="Minimalist Swiss-editorial illustration of a meerkat standing lookout on geometric terracotta stone watching over concentric network horizon rings" width="1024" height="768" fetchpriority="high" decoding="async">
+          </div>
+
+          <aside class="telemetry-strip" aria-label="Sample multi-device lookout telemetry">
+            <div class="telemetry-header">
+              <span class="telemetry-title"><span class="status-dot" aria-hidden="true"></span>Lookout Feed &middot; 4 Watching</span>
+              <button class="telemetry-toggle" id="telemetry-toggle" type="button">Pause</button>
+            </div>
+            <div class="telemetry-rows">
+              <div class="telemetry-row" data-node-row>
+                <span class="node-name">prod-api-01</span>
+                <span class="node-os">Linux Server</span>
+                <span class="node-metric" data-cpu>14.2% CPU</span>
+                <span class="node-metric" data-mem>38% MEM</span>
+              </div>
+              <div class="telemetry-row" data-node-row>
+                <span class="node-name">studio-m4</span>
+                <span class="node-os">macOS Laptop</span>
+                <span class="node-metric" data-cpu>22.8% CPU</span>
+                <span class="node-metric" data-mem>61% MEM</span>
+              </div>
+              <div class="telemetry-row" data-node-row>
+                <span class="node-name">ops-workstation</span>
+                <span class="node-os">Windows PC</span>
+                <span class="node-metric" data-cpu>8.4% CPU</span>
+                <span class="node-metric" data-mem>44% MEM</span>
+              </div>
+              <div class="telemetry-row" data-node-row>
+                <span class="node-name">field-ipad-04</span>
+                <span class="node-os">iOS App / MDM</span>
+                <span class="node-metric" data-cpu>5.1% CPU</span>
+                <span class="node-metric" data-mem>52% MEM</span>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- Beta Status Matrix -->
+    <section class="section section-alt" id="beta-status">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Release Status</p>
+            <h2>On lookout now — in Public Beta.</h2>
+          </div>
+          <p class="section-desc">
+            The core Hub, Web Control Plane, and cross-platform Go Edge Agent are ready to watch after your infrastructure today. Native apps for every phone and desktop are built and entering store submissions next.
+          </p>
+        </div>
+
+        <div class="status-table-wrap">
+          <table class="status-table">
+            <thead>
+              <tr>
+                <th>Component</th>
+                <th>Status</th>
+                <th>What&rsquo;s Included</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <span class="component-title">OpenMeerkat Hub</span>
+                  <span class="component-sub">FastAPI · TimescaleDB / SQLite · WebSockets</span>
+                </td>
+                <td><span class="stage-tag stage-live">Beta Available</span></td>
+                <td>Central lookout for your entire fleet: real-time telemetry, custom alerts &amp; webhooks, native Linux installer, Docker Compose, and Kubernetes Helm chart.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span class="component-title">Go Edge Agent</span>
+                  <span class="component-sub">Linux · macOS · Windows (9 build targets)</span>
+                </td>
+                <td><span class="stage-tag stage-live">Beta Available</span></td>
+                <td>Lightweight single binary watching CPU, memory, disk, network, app health, and heartbeats across amd64, arm64, and armv7 with zero runtime dependencies.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span class="component-title">Web Control Plane</span>
+                  <span class="component-sub">Next.js · Real-Time Fleet UI</span>
+                </td>
+                <td><span class="stage-tag stage-live">Beta Available</span></td>
+                <td>Live fleet overview, per-machine drilldowns, alert rules, plus Enterprise OIDC SSO, RBAC, audit logs, and offline license management.</td>
+              </tr>
+              <tr>
+                <td>
+                  <span class="component-title">Unified Native Apps</span>
+                  <span class="component-sub">iOS · macOS · Android · Windows + MDM</span>
+                </td>
+                <td><span class="stage-tag stage-soon">Store Rollout Next</span></td>
+                <td>Flutter companion app with native MDM ManagedConfig bridges (Intune, Jamf, Google Workspace, GPO). Apple App Store, Mac App Store, Google Play, and Microsoft Store releases rolling out next.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section class="section" id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Why OpenMeerkat</p>
+            <h2>One steady lookout. Your whole family of machines covered.</h2>
+          </div>
+          <p class="section-desc">
+            A meerkat sentry never blinks so its family stays safe. OpenMeerkat keeps that same constant watch over your production apps, home servers, work computers, and mobile fleet—raising the call the second something goes sideways.
+          </p>
+        </div>
+
+        <div class="pillars-grid">
+          <article class="pillar">
+            <div class="pillar-index">01 / ALWAYS WATCHING</div>
+            <h3>Apps, Servers &amp; Computers Together</h3>
+            <p>Stop juggling separate tools for Linux servers, team laptops, and mobile devices. Pair our lightweight Go edge agent with native apps and monitor your whole family from one calm view.</p>
+          </article>
+
+          <article class="pillar">
+            <div class="pillar-index">02 / YOUR TERRITORY</div>
+            <h3>Native Linux, Docker, or Kubernetes</h3>
+            <p>Install the Hub directly onto Ubuntu/Debian with systemd via one script, launch with Docker Compose, or deploy HA clusters using the included Helm chart—no mandatory SaaS lock-in.</p>
+          </article>
+
+          <article class="pillar">
+            <div class="pillar-index">03 / WHOLE-FLEET ONBOARDING</div>
+            <h3>Zero-Touch Enterprise MDM Bridges</h3>
+            <p>Bring every laptop, phone, and tablet under watch automatically via Android Managed Configurations, Apple AppConfig / Jamf, and Windows Registry / Intune GPO.</p>
+          </article>
+
+          <article class="pillar">
+            <div class="pillar-index">04 / QUIET &amp; PRIVATE</div>
+            <h3>Offline Ed25519 Licensing &amp; OIDC SSO</h3>
+            <p>Enterprise features unlock through cryptographically signed offline keys with zero phone-home, alongside full PKCE/JWKS OIDC SSO and TimescaleDB long-term retention.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Deploy Quickstart -->
+    <section class="section section-alt" id="deploy">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Beta Quickstart</p>
+            <h2>Stand up your lookout in minutes.</h2>
+          </div>
+          <p class="section-desc">
+            Choose how you want to host your Hub or enroll your first machine. Dedicated one-line Linux installs via <code>meerkatnode.com</code> are coming online alongside our beta release pipeline.
+          </p>
+        </div>
+
+        <div class="deploy-shell">
+          <div class="deploy-tabs">
+            <div class="tab-list" role="tablist" aria-label="Deployment methods">
+              <button class="tab-btn" role="tab" id="tab-linux" aria-selected="true" aria-controls="panel-linux" data-tab-target="linux" type="button">Native Linux Hub</button>
+              <button class="tab-btn" role="tab" id="tab-docker" aria-selected="false" aria-controls="panel-docker" data-tab-target="docker" type="button">Docker Compose</button>
+              <button class="tab-btn" role="tab" id="tab-agent" aria-selected="false" aria-controls="panel-agent" data-tab-target="agent" type="button">Go Edge Agent</button>
+              <button class="tab-btn" role="tab" id="tab-helm" aria-selected="false" aria-controls="panel-helm" data-tab-target="helm" type="button">Kubernetes Helm</button>
+            </div>
+            <button class="copy-btn" id="copy-snippet-btn" type="button">Copy</button>
+          </div>
+
+          <div class="deploy-panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" data-tab-panel="linux">
+            <pre class="deploy-code"><code><span class="comment"># One-line Linux Hub install via meerkatnode.com</span>
+<span class="cmd">curl -fsSL</span> https://meerkatnode.com | <span class="cmd">sudo bash</span>
+
+<span class="comment"># Or clone directly from GitHub</span>
+<span class="cmd">git clone</span> https://github.com/fortytwo-oclock/meerkat42.git &amp;&amp; <span class="cmd">cd</span> meerkat42 &amp;&amp; <span class="cmd">sudo bash</span> scripts/install-hub.sh</code></pre>
+            <p class="deploy-note">Installs the Hub API, Web UI, Alembic migrations, and systemd unit natively with zero Docker requirement. Use <code>curl -fsSL https://meerkatnode.com/agent.sh | sudo bash</code> to install the Go Edge Agent.</p>
+          </div>
+
+          <div class="deploy-panel" role="tabpanel" id="panel-docker" aria-labelledby="tab-docker" data-tab-panel="docker" hidden>
+            <pre class="deploy-code"><code><span class="comment"># Launch the full OpenMeerkat Hub + Web Dashboard stack</span>
+<span class="cmd">git clone</span> https://github.com/fortytwo-oclock/meerkat42.git
+<span class="cmd">cd</span> meerkat42 &amp;&amp; <span class="cmd">docker compose</span> up -d --build</code></pre>
+            <p class="deploy-note">Brings up the Hub API, real-time WebSocket stream, database migrations, and Next.js control plane locally or on any container host.</p>
+          </div>
+
+          <div class="deploy-panel" role="tabpanel" id="panel-agent" aria-labelledby="tab-agent" data-tab-panel="agent" hidden>
+            <pre class="deploy-code"><code><span class="comment"># Build &amp; run the lightweight Go Edge Agent (Linux, macOS, Windows)</span>
+<span class="cmd">git clone</span> https://github.com/fortytwo-oclock/meerkat42.git &amp;&amp; <span class="cmd">cd</span> meerkat42
+<span class="cmd">go build</span> -o meerkat-agent ./cmd/agent
+./meerkat-agent --hub https://app.openmeerkat.com --token "$MEERKAT_TOKEN"</code></pre>
+            <p class="deploy-note">Cross-compiles to 9 targets (Linux amd64/arm64/armv7, macOS Apple Silicon &amp; Intel, Windows amd64/arm64) with SHA-256 verified release artifacts on GitHub.</p>
+          </div>
+
+          <div class="deploy-panel" role="tabpanel" id="panel-helm" aria-labelledby="tab-helm" data-tab-panel="helm" hidden>
+            <pre class="deploy-code"><code><span class="comment"># Deploy OpenMeerkat onto Kubernetes with the included Helm chart</span>
+<span class="cmd">helm upgrade --install</span> openmeerkat ./deploy/helm/meerkat42 \
+  --namespace monitoring --create-namespace</code></pre>
+            <p class="deploy-note">Configurable values for Ingress/TLS, external PostgreSQL or TimescaleDB storage, OIDC SSO secrets, and horizontal replicas.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Apps & Downloads Hub -->
+    <section class="section" id="apps">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Apps &amp; Downloads</p>
+            <h2>Every server, computer, and phone — ready to download.</h2>
+          </div>
+          <p class="section-desc">
+            Grab verified Go Edge Agent builds and Linux installers today from GitHub Releases and <code>meerkatnode.com</code>, alongside our unified Flutter apps rolling out to every major store.
+          </p>
+        </div>
+
+        <div class="stores-grid">
+          <article class="store-card">
+            <div>
+              <div class="store-top">
+                <h3 class="store-name">Linux Servers &amp; SBCs</h3>
+                <span class="store-meta store-meta-live">Beta Ready</span>
+              </div>
+              <p class="store-detail">Native systemd Hub installer + zero-dependency Go Edge Agent for amd64, arm64 (Raspberry Pi / Graviton), and armv7.</p>
+            </div>
+            <div class="store-actions">
+              <a class="dl-link dl-link-primary" href="https://meerkatnode.com" target="_blank" rel="noopener noreferrer">meerkatnode.com</a>
+              <a class="dl-link" href="https://github.com/fortytwo-oclock/meerkat42/releases" target="_blank" rel="noopener noreferrer">GitHub Binaries</a>
+            </div>
+          </article>
+
+          <article class="store-card">
+            <div>
+              <div class="store-top">
+                <h3 class="store-name">macOS (Apple Silicon &amp; Intel)</h3>
+                <span class="store-meta store-meta-live">Agent Live · Store Next</span>
+              </div>
+              <p class="store-detail">Native Go Edge Agent binary available now, plus our unified macOS companion app with Jamf / AppConfig MDM bridge.</p>
+            </div>
+            <div class="store-actions">
+              <a class="dl-link dl-link-primary" href="https://github.com/fortytwo-oclock/meerkat42/releases" target="_blank" rel="noopener noreferrer">Download Agent</a>
+              <a class="dl-link" href="https://github.com/fortytwo-oclock/meerkat42/tree/master/apps/meerkat_app" target="_blank" rel="noopener noreferrer">Mac App Source</a>
+            </div>
+          </article>
+
+          <article class="store-card">
+            <div>
+              <div class="store-top">
+                <h3 class="store-name">Windows 10 &amp; 11</h3>
+                <span class="store-meta store-meta-live">Agent Live · Store Next</span>
+              </div>
+              <p class="store-detail">Signed amd64 &amp; arm64 Go Edge Agent + Windows desktop companion with native Intune / GPO Registry policy enrollment.</p>
+            </div>
+            <div class="store-actions">
+              <a class="dl-link dl-link-primary" href="https://github.com/fortytwo-oclock/meerkat42/releases" target="_blank" rel="noopener noreferrer">Download Agent</a>
+              <a class="dl-link" href="https://github.com/fortytwo-oclock/meerkat42/tree/master/apps/meerkat_app" target="_blank" rel="noopener noreferrer">Windows App Source</a>
+            </div>
+          </article>
+
+          <article class="store-card">
+            <div>
+              <div class="store-top">
+                <h3 class="store-name">Apple iOS &amp; iPadOS</h3>
+                <span class="store-meta store-meta-live">TestFlight Beta Live</span>
+              </div>
+              <p class="store-detail">Monitor your entire fleet from your pocket on iPhone, iPad, Apple Silicon Mac, and Vision Pro with adaptive layouts and opt-in GPS tracking.</p>
+            </div>
+            <div class="store-actions">
+              <a class="dl-link dl-link-primary" href="/testflight/">Join TestFlight Beta</a>
+              <a class="dl-link" href="https://testflight.apple.com/join/qJBm8zGD" target="_blank" rel="noopener noreferrer">Direct Invite Link</a>
+            </div>
+          </article>
+
+          <article class="store-card">
+            <div>
+              <div class="store-top">
+                <h3 class="store-name">Android &amp; Rugged Devices</h3>
+                <span class="store-meta store-meta-live">Play Internal Beta</span>
+              </div>
+              <p class="store-detail">Unified Android app for phones, tablets, foldables, and Chromebooks with background telemetry, GPS tracking, and native Play billing.</p>
+            </div>
+            <div class="store-actions">
+              <a class="dl-link dl-link-primary" href="/testflight/#other-platforms">Join Play Beta</a>
+              <a class="dl-link" href="https://github.com/fortytwo-oclock/meerkat42/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+            </div>
+          </article>
+
+          <article class="store-card">
+            <div>
+              <div class="store-top">
+                <h3 class="store-name">Docker &amp; Kubernetes</h3>
+                <span class="store-meta store-meta-live">Beta Ready</span>
+              </div>
+              <p class="store-detail">Self-host the complete Hub with Docker Compose or deploy HA clusters on Kubernetes using our official Helm chart.</p>
+            </div>
+            <div class="store-actions">
+              <a class="dl-link dl-link-primary" href="#deploy">Copy Quickstart</a>
+              <a class="dl-link" href="https://github.com/fortytwo-oclock/meerkat42" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- AI & Management API (MCP Server) -->
+    <section class="section section-alt" id="mcp">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Management API &amp; Built-In AI MCP</p>
+            <h2>Let your AI assistant help watch and manage your computers.</h2>
+          </div>
+          <p class="section-desc">
+            Every OpenMeerkat Hub includes a full REST management API plus a native <strong>Model Context Protocol (MCP)</strong> server at <code>/api/v1/mcp</code>. Connect Claude, Cursor, Antigravity, or Codex with your existing RBAC API tokens—viewer tokens stay read-only, and every admin action is audited.
+          </p>
+        </div>
+
+        <div class="mcp-grid">
+          <div class="mcp-prompts">
+            <div class="mcp-prompt-card">
+              <p class="mcp-prompt-q">&ldquo;How are my Linux servers and laptops doing right now?&rdquo;</p>
+              <p class="mcp-prompt-tool">Calls get_fleet_summary &amp; list_nodes</p>
+            </div>
+            <div class="mcp-prompt-card">
+              <p class="mcp-prompt-q">&ldquo;Alert me if any server stays above 90% RAM for 2 minutes.&rdquo;</p>
+              <p class="mcp-prompt-tool">Calls create_alert_rule (RBAC admin + audit log)</p>
+            </div>
+            <div class="mcp-prompt-card">
+              <p class="mcp-prompt-q">&ldquo;Restart the nginx container on prod-api-01 and check status.&rdquo;</p>
+              <p class="mcp-prompt-tool">Calls run_node_command &amp; get_command_status (policy-allowlisted)</p>
+            </div>
+            <div class="mcp-prompt-card">
+              <p class="mcp-prompt-q">&ldquo;Export my workspace so I can move to my own home server.&rdquo;</p>
+              <p class="mcp-prompt-tool">Calls export_workspace (portable openmeerkat_export_v1 JSON)</p>
+            </div>
+          </div>
+
+          <div class="deploy-shell">
+            <div class="deploy-tabs">
+              <div class="tab-list">
+                <span class="tab-btn" aria-selected="true">Streamable HTTP MCP Config</span>
+              </div>
+              <button class="copy-btn" id="copy-mcp-btn" type="button">Copy JSON</button>
+            </div>
+            <div class="deploy-panel">
+              <pre class="deploy-code"><code id="mcp-config-code">{
+  "mcpServers": {
+    "openmeerkat": {
+      "url": "https://app.openmeerkat.com/api/v1/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_OPENMEERKAT_API_TOKEN"
+      }
+    }
+  }
+}</code></pre>
+              <p class="deploy-note">
+                Works on Managed Cloud (<code>app.openmeerkat.com</code>), custom subdomains (<code>&lt;slug&gt;.openmeerkat.com</code>), and self-hosted Hubs. Includes a zero-dependency local stdio bridge in <code>scripts/meerkat_mcp_stdio.py</code>.
+              </p>
+              <div class="mcp-tool-chips" aria-label="Built-in MCP tools">
+                <span class="mcp-chip">get_fleet_summary</span>
+                <span class="mcp-chip">list_nodes</span>
+                <span class="mcp-chip">get_node_details</span>
+                <span class="mcp-chip">list_alerts</span>
+                <span class="mcp-chip">create_alert_rule</span>
+                <span class="mcp-chip">run_node_command</span>
+                <span class="mcp-chip">action1_list_updates</span>
+                <span class="mcp-chip">action1_deploy_updates</span>
+                <span class="mcp-chip">export_workspace</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Open Core, Managed Cloud & Dedicated Box Pricing -->
+    <section class="section section-alt" id="managed-cloud">
+      <div class="container" id="open-core">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Founding Beta Pricing</p>
+            <h2>Free to self-host. Cloud from $5/mo — or your own Dedicated Box.</h2>
+          </div>
+          <p class="section-desc">
+            Self-host unlimited devices forever, launch on Managed Cloud in 60 seconds (save 2 months with yearly billing), or let us spin up a dedicated single-tenant server just for your organization.
+          </p>
+        </div>
+
+        <div class="billing-toggle-wrap" role="group" aria-label="Billing interval">
+          <button type="button" class="billing-toggle-btn active" data-billing-interval="month" aria-pressed="true">Monthly</button>
+          <button type="button" class="billing-toggle-btn" data-billing-interval="year" aria-pressed="false">Yearly <span class="billing-save-pill">2 months free</span></button>
+        </div>
+
+        <div class="editions-grid">
+          <article class="edition-card">
+            <div>
+              <p class="edition-kicker">Community · Self-Hosted</p>
+              <h3>Free Forever</h3>
+              <p class="edition-price"><strong>$0</strong> / month · Unlimited nodes</p>
+              <ul class="edition-list">
+                <li>Run on your own Linux box, Docker host, or Kubernetes cluster</li>
+                <li>Full Go Edge Agent for Linux, macOS &amp; Windows</li>
+                <li>Real-time WebSocket streaming, alert rules &amp; AI MCP server</li>
+                <li>Action1 patch management &amp; full workspace export</li>
+              </ul>
+            </div>
+            <a class="btn btn-secondary" href="#deploy" id="community-cta">Self-Host Free</a>
+          </article>
+
+          <article class="edition-card featured">
+            <div>
+              <p class="edition-kicker">Managed Cloud · Founding Beta</p>
+              <h3>Home Cloud</h3>
+              <p class="edition-price"><strong data-price-month="$5" data-price-year="$50">$5</strong> <span data-unit-month="/ month" data-unit-year="/ year (2 mo free)">/ month</span> · Up to 10 devices</p>
+              <ul class="edition-list">
+                <li>We host, secure, back up, and update your Hub for you</li>
+                <li>Automatic HTTPS/TLS &amp; auto-minted randomized device tokens</li>
+                <li>Monitor home servers, family PCs, NAS, and phones in 60s</li>
+                <li>Zero lock-in—export &amp; move to self-hosted anytime</li>
+              </ul>
+            </div>
+            <a class="btn btn-primary" href="https://app.openmeerkat.com/signup" id="home-cloud-cta">Start Home Cloud</a>
+          </article>
+
+          <article class="edition-card">
+            <div>
+              <p class="edition-kicker">Managed Cloud · Homelab &amp; Studio</p>
+              <h3>Power User</h3>
+              <p class="edition-price"><strong data-price-month="$12" data-price-year="$120">$12</strong> <span data-unit-month="/ month" data-unit-year="/ year (2 mo free)">/ month</span> · Up to 30 devices</p>
+              <ul class="edition-list">
+                <li>Everything in Home Cloud for up to 30 machines</li>
+                <li>Encrypted configuration vault &amp; backup snapshots</li>
+                <li>AI MCP server + Action1 update pushes across devices</li>
+                <li>Switch plans or move to yearly anytime with proration</li>
+              </ul>
+            </div>
+            <a class="btn btn-secondary" href="https://app.openmeerkat.com/signup" id="power-cloud-cta">Start Power User</a>
+          </article>
+
+          <article class="edition-card">
+            <div>
+              <p class="edition-kicker">Managed Cloud · Growing Fleet</p>
+              <h3>Team / MSP</h3>
+              <p class="edition-price"><strong data-price-month="$29" data-price-year="$290">$29</strong> <span data-unit-month="/ month" data-unit-year="/ year (2 mo free)">/ month</span> · Up to 100 devices</p>
+              <ul class="edition-list">
+                <li>Up to 100 servers, desktops, and mobile endpoints</li>
+                <li>Multi-group RBAC, scoped viewer tokens &amp; SIEM audit export</li>
+                <li>Custom workspace routing (<code>&lt;team&gt;.openmeerkat.com</code>)</li>
+                <li>Built-in Action1 CVE scanning &amp; audited patch pushes</li>
+              </ul>
+            </div>
+            <a class="btn btn-secondary" href="https://app.openmeerkat.com/signup" id="team-cloud-cta">Start Team / MSP</a>
+          </article>
+
+          <article class="edition-card">
+            <div>
+              <p class="edition-kicker">Enterprise Cloud</p>
+              <h3>Governance &amp; Scale</h3>
+              <p class="edition-price"><strong data-price-month="$99" data-price-year="$990">$99</strong> <span data-unit-month="/ month" data-unit-year="/ year (2 mo free)">/ month</span> · Up to 500 devices</p>
+              <ul class="edition-list">
+                <li>OIDC / SSO (PKCE &amp; JWKS), geofencing &amp; white-label branding</li>
+                <li>Zero-touch MDM enrollment (Jamf, Intune, GPO, Android)</li>
+                <li>Offline Ed25519 keys &amp; two-person remote command approval</li>
+                <li>Upgrade seamlessly to a Dedicated Box above 500 devices</li>
+              </ul>
+            </div>
+            <a class="btn btn-secondary" href="https://app.openmeerkat.com/signup" id="enterprise-cta">Start Enterprise</a>
+          </article>
+
+          <article class="edition-card">
+            <div>
+              <p class="edition-kicker">Dedicated Box · Single-Tenant</p>
+              <h3>Hosted Dedicated Server</h3>
+              <p class="edition-price"><strong data-price-month="$199" data-price-year="$1,990">$199</strong> <span data-unit-month="/ month" data-unit-year="/ year (2 mo free)">/ month</span> · 2,000+ devices</p>
+              <ul class="edition-list">
+                <li>Your own hardware-isolated VPS, PostgreSQL &amp; Redis stack</li>
+                <li>Custom domain (<code>monitor.yourcompany.com</code>) + Let&rsquo;s Encrypt TLS</li>
+                <li>Nightly encrypted backups &amp; 3-minute automated provisioning</li>
+                <li>Full Enterprise entitlements + optional Cloudflare Edge Ingest</li>
+              </ul>
+            </div>
+
+            <form class="waitlist-form" id="waitlist-form" novalidate>
+              <label class="waitlist-label" for="waitlist-email">Request a Dedicated Box</label>
+              <input class="waitlist-input" id="waitlist-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+              <select class="waitlist-select" id="waitlist-devices" name="devices_estimate" aria-label="Estimated devices to monitor">
+                <option value="100-500">100–500 devices (Dedicated 8 GB Box)</option>
+                <option value="500-2000" selected>500–2,000 devices (Dedicated 32 GB Box)</option>
+                <option value="2000+">2,000+ devices (HA / Multi-Region)</option>
+              </select>
+              <input class="hp-field" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+              <button class="btn waitlist-submit" id="waitlist-submit" type="submit">Request Dedicated Box</button>
+              <p class="waitlist-status" id="waitlist-status" role="status" aria-live="polite"></p>
+            </form>
+          </article>
+        </div>
+      </div>
+    </section>
+    <!-- About & Security Trust (E-E-A-T) -->
+    <section class="section section-alt" id="about-trust">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">Published &amp; Maintained In The Open</p>
+            <h2>Built by 42 O&rsquo;Clock Studios (Frequency 42 LLC).</h2>
+          </div>
+        </div>
+        <p style="max-width:74ch;color:var(--muted);margin:0 0 1rem;">
+          OpenMeerkat is engineered and maintained by <strong>Kyle Button</strong> and the team at <strong>42 O&rsquo;Clock Studios (Frequency 42 LLC)</strong>. Every line of the Go Edge Agent, FastAPI Hub, and Next.js Control Plane is open-source under the Apache 2.0 license, with SHA-256 verified binary releases and an active security disclosure policy.
+        </p>
+        <div class="footer-links" style="justify-content:flex-start;">
+          <a href="https://github.com/fortytwo-oclock/meerkat42/blob/master/SECURITY.md" target="_blank" rel="noopener noreferrer">Security Policy</a>
+          <a href="https://github.com/fortytwo-oclock/meerkat42/blob/master/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Release Changelog (v2.1.0)</a>
+          <a href="https://app.openmeerkat.com/marketplace">Open-Source Plugin Marketplace</a>
+          <a href="https://meerkat42.com/">Meerkat42 Community</a>
+          <a href="/support">Contact Support</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>OpenMeerkat</strong> &middot; v2.1 Public Beta &middot; Published by 42 O&rsquo;Clock Studios (Frequency 42 LLC)
+      </div>
+      <div class="footer-links">
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/support">Support</a>
+        <a href="https://app.openmeerkat.com/marketplace">Plugins</a>
+        <a href="https://app.openmeerkat.com">Cloud App</a>
+        <a href="#apps">App Stores</a>
+        <a href="#managed-cloud">Cloud ($5/mo)</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
