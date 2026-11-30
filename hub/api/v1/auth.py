@@ -1090,15 +1090,23 @@ async def oauth_callback_post(
     background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
 ) -> RedirectResponse:
-    """Handle Apple Sign-In form_post callbacks cleanly."""
-    form = await request.form()
-    error = str(form.get("error") or "")
+    """Handle Apple Sign-In application/x-www-form-urlencoded form_post callbacks cleanly."""
+    from urllib.parse import parse_qs
+
+    raw_body = (await request.body()).decode("utf-8", errors="replace")
+    parsed = parse_qs(raw_body, keep_blank_values=True)
+
+    def _first(key: str) -> str:
+        vals = parsed.get(key)
+        return str(vals[0]) if vals else ""
+
+    error = _first("error")
     if error:
-        return RedirectResponse(url=f"/login?oauth_error={quote(error)}", status_code=302)
-    code = str(form.get("code") or "")
-    state = str(form.get("state") or "")
+        return RedirectResponse(url=f"/login?oauth_error={quote(error)}", status_code=303)
+    code = _first("code")
+    state = _first("state")
     name_hint = ""
-    raw_user = str(form.get("user") or "")
+    raw_user = _first("user")
     if raw_user:
         try:
             u = json.loads(raw_user)
@@ -1108,7 +1116,7 @@ async def oauth_callback_post(
             pass
     if not code or not state:
         raise HTTPException(status_code=400, detail="Missing OAuth code or state.")
-    return await _handle_oauth_callback(
+    redirect = await _handle_oauth_callback(
         provider=provider,
         code=code,
         state=state,
@@ -1117,6 +1125,8 @@ async def oauth_callback_post(
         background=background,
         session=session,
     )
+    redirect.status_code = 303
+    return redirect
 
 
 # ---------------------------------------------------------------------------
