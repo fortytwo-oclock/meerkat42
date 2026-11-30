@@ -12,14 +12,33 @@ class NativeAuthBrowser {
   static const MethodChannel _channel =
       MethodChannel('com.openmeerkat.circle/auth_browser');
 
+  static String _validateBrowserUrl(String raw) {
+    final trimmed = raw.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.host.isEmpty) {
+      throw ArgumentError('Invalid URL');
+    }
+    final scheme = uri.scheme.toLowerCase();
+    final isLocal =
+        scheme == 'http' && (uri.host == 'localhost' || uri.host == '127.0.0.1');
+    if (scheme != 'https' && !isLocal) {
+      throw ArgumentError('Browser URL must use HTTPS');
+    }
+    if (trimmed.contains('\n') || trimmed.contains('\r')) {
+      throw ArgumentError('Invalid control character in URL');
+    }
+    return uri.toString();
+  }
+
   static Future<BrowserAuthOutcome> openUrl({
     required String url,
     String callbackScheme = 'meerkatcircle',
   }) async {
+    final safeUrl = _validateBrowserUrl(url);
     if (Platform.isIOS) {
       final res = await _channel.invokeMapMethod<String, dynamic>(
         'openAuthSession',
-        {'url': url, 'callback_scheme': callbackScheme},
+        {'url': safeUrl, 'callback_scheme': callbackScheme},
       );
       if (res != null && res['cancelled'] == true) {
         return BrowserAuthOutcome.cancelled;
@@ -31,21 +50,25 @@ class NativeAuthBrowser {
     }
     if (Platform.isAndroid) {
       await _channel.invokeMethod('openAuthSession', {
-        'url': url,
+        'url': safeUrl,
         'callback_scheme': callbackScheme,
       });
       return BrowserAuthOutcome.openedInBrowser;
     }
     if (Platform.isMacOS) {
-      await Process.start('open', [url]);
+      await Process.start('open', [safeUrl]);
       return BrowserAuthOutcome.openedInBrowser;
     }
     if (Platform.isWindows) {
-      await Process.start('cmd', ['/c', 'start', '', url], runInShell: false);
+      await Process.start(
+        'rundll32',
+        ['url.dll,FileProtocolHandler', safeUrl],
+        runInShell: false,
+      );
       return BrowserAuthOutcome.openedInBrowser;
     }
     if (Platform.isLinux) {
-      await Process.start('xdg-open', [url]);
+      await Process.start('xdg-open', [safeUrl]);
       return BrowserAuthOutcome.openedInBrowser;
     }
     throw UnsupportedError('Browser sign-in is unsupported on this platform');

@@ -279,10 +279,10 @@ async def platform_admin_overview(
 
     user_rows = []
     recent_signups_7d = 0
-    clerk_linked_users = 0
+    mfa_enabled_users = 0
     for u in users:
-        if u.clerk_user_id:
-            clerk_linked_users += 1
+        if u.totp_enabled_at is not None:
+            mfa_enabled_users += 1
         created = u.created_at
         if created:
             if created.tzinfo is None:
@@ -296,7 +296,8 @@ async def platform_admin_overview(
                 "email": u.email,
                 "display_name": u.display_name,
                 "role": str(getattr(u.role, "value", u.role)),
-                "clerk_linked": bool(u.clerk_user_id),
+                "totp_enabled": u.totp_enabled_at is not None,
+                "email_verified": u.email_verified_at is not None,
                 "is_active": bool(u.is_active),
                 "tenant_id": u.tenant_id,
                 "tenant_slug": t.slug if t else "",
@@ -357,7 +358,7 @@ async def platform_admin_overview(
             "total_tenants": len(tenants),
             "active_tenants": sum(1 for t in tenants if t.is_active),
             "total_users": len(users),
-            "clerk_linked_users": clerk_linked_users,
+            "mfa_enabled_users": mfa_enabled_users,
             "recent_signups_7d": recent_signups_7d,
             "total_nodes": len(nodes),
             "online_nodes": online_nodes,

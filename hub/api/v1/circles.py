@@ -202,21 +202,41 @@ class CallerIdentity:
 async def _resolve_caller(
     session: AsyncSession, principal: Principal
 ) -> CallerIdentity:
-    """Resolve authenticated Principal to a concrete email/display_name/account_id."""
-    label = (principal.label or "").strip()
-    candidate_email: str | None = None
-    if ":" in label:
-        _, maybe_email = label.split(":", 1)
-        if "@" in maybe_email:
-            candidate_email = maybe_email.strip().lower()
-
+    """Resolve authenticated Principal to a concrete email/display_name/account_id
+    strictly scoped to principal.tenant_id (prevents cross-tenant ApiToken.name spoofing)."""
     account: UserAccount | None = None
-    if candidate_email:
+
+    # 1. Preferred: authoritative user_account_id FK bound at authentication time.
+    if principal.user_account_id:
         account = (
             await session.execute(
-                select(UserAccount).where(UserAccount.email == candidate_email)
+                select(UserAccount).where(
+                    UserAccount.id == principal.user_account_id,
+                    UserAccount.tenant_id == principal.tenant_id,
+                    UserAccount.is_active.is_(True),
+                )
             )
         ).scalar_one_or_none()
+
+    # 2. Legacy fallback: email in token label, strictly scoped to principal.tenant_id.
+    if account is None:
+        label = (principal.label or "").strip()
+        candidate_email: str | None = None
+        if ":" in label:
+            _, maybe_email = label.split(":", 1)
+            if "@" in maybe_email:
+                candidate_email = maybe_email.strip().lower()
+        if candidate_email:
+            account = (
+                await session.execute(
+                    select(UserAccount).where(
+                        UserAccount.tenant_id == principal.tenant_id,
+                        UserAccount.email == candidate_email,
+                        UserAccount.is_active.is_(True),
+                    )
+                )
+            ).scalar_one_or_none()
+
     if account is None:
         account = (
             await session.execute(

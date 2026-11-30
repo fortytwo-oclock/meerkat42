@@ -6,9 +6,7 @@ RUN npm install
 FROM node:20-slim AS build
 WORKDIR /app
 ARG HUB_URL=https://app.openmeerkat.com
-ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=""
 ENV HUB_URL=${HUB_URL}
-ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/meerkat_circle_web/ ./
 ENV NEXT_TELEMETRY_DISABLED=1

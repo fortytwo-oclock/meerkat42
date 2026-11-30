@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { CircleClerkProvider } from "@/components/clerk-bridge";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -99,7 +98,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#070b14] text-slate-50 antialiased selection:bg-emerald-500/30">
-        <CircleClerkProvider>{children}</CircleClerkProvider>
+        {children}
       </body>
     </html>
   );

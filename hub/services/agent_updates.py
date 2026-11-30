@@ -206,6 +206,8 @@ async def fetch_release_manifest(
         if tag_key == "latest":
             api_url = f"https://api.github.com/repos/{repo}/releases/latest"
         else:
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", tag_key):
+                raise AgentUpdateError("Invalid release version tag format")
             api_url = f"https://api.github.com/repos/{repo}/releases/tags/{tag_key}"
 
         try:

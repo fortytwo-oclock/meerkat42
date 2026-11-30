@@ -43,7 +43,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   String _activeTier = 'community';
   bool _loading = false;
   bool _signingIn = false;
-  bool _clerkEnabled = true;
+  bool _browserAuthEnabled = true;
   bool _browserAuthWaiting = false;
   String? _pendingAuthHubUrl;
   String? _pendingAuthState;
@@ -492,7 +492,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
       final providers = await client.getAuthProviders();
       if (mounted) {
         setState(() {
-          _clerkEnabled = providers.mobileBrowserAuthEnabled;
+          _browserAuthEnabled = providers.mobileBrowserAuthEnabled;
         });
       }
     } catch (_) {
@@ -571,7 +571,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
     }
   }
 
-  Future<void> _startClerkBrowserSignIn() async {
+  Future<void> _startFirstPartyBrowserSignIn() async {
     final hubUrl = _hubUrlCtrl.text.trim().isEmpty
         ? 'https://app.openmeerkat.com'
         : _hubUrlCtrl.text.trim();
@@ -610,7 +610,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
         await _pollBrowserAuthOnce();
       }
     } catch (e) {
-      _cancelBrowserAuth(message: 'Could not launch Clerk sign-in: $e');
+      _cancelBrowserAuth(message: 'Could not launch browser sign-in: $e');
     }
   }
 
@@ -1821,7 +1821,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
-                if (_clerkEnabled) ...[
+                if (_browserAuthEnabled) ...[
                   if (_browserAuthWaiting)
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -1856,10 +1856,10 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
-                        onPressed: _signingIn ? null : _startClerkBrowserSignIn,
+                        onPressed: _signingIn ? null : _startFirstPartyBrowserSignIn,
                         icon: const Icon(Icons.verified_user_outlined, size: 18),
                         label: const Text(
-                          'Continue with Google, Apple or GitHub',
+                          'Sign in with Google, Passkey or Magic Link',
                         ),
                       ),
                     ),

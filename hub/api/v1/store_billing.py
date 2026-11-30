@@ -519,8 +519,7 @@ async def apple_server_notification_v2(
     if tenant is None:
         return {"received": True, "ignored": "unknown_tenant"}
 
-    notif_type = str(notif.get("notificationType") or "").upper()
-    sku = str(verified_tx.get("productId") or sub_row.product_id)
+    sku = str(verified_tx.get("productId") or sub_row.stripe_product_id)
     exp_ms = verified_tx.get("expiresDate")
     expires_at = (
         datetime.fromtimestamp(float(exp_ms) / 1000.0, tz=timezone.utc)
@@ -528,7 +527,8 @@ async def apple_server_notification_v2(
         else datetime.now(timezone.utc)
     )
     revoked = verified_tx.get("revocationDate") is not None
-    is_expired = notif_type in {"EXPIRED", "REVOKE", "REFUND"} or revoked or expires_at <= datetime.now(timezone.utc)
+    # Rely strictly on Apple Server API-verified transaction state (never unverified outer notifType).
+    is_expired = revoked or expires_at <= datetime.now(timezone.utc)
     status = "canceled" if is_expired else "active"
 
     return await _activate_store_subscription(
@@ -586,7 +586,7 @@ async def google_play_rtdn_webhook(
     state = str(sub_data.get("subscriptionState") or "")
     line_items = sub_data.get("lineItems") or []
     first_item = line_items[0] if isinstance(line_items, list) and line_items else {}
-    sku = str(first_item.get("productId") or sub_row.product_id)
+    sku = str(first_item.get("productId") or sub_row.stripe_product_id)
     expiry_raw = first_item.get("expiryTime")
     if isinstance(expiry_raw, str) and expiry_raw:
         expires_at = datetime.fromisoformat(expiry_raw.replace("Z", "+00:00"))

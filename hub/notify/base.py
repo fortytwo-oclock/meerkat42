@@ -182,11 +182,17 @@ class PushRelaySender(Sender):
     """Delivers alert push notifications to APNs/FCM/WNS via a Meerkat42 Push Relay."""
 
     async def send(self, payload: AlertPayload) -> None:
-        url = (self.config.get("url") or get_settings().push_relay_url).strip()
+        settings = get_settings()
+        custom_url = (self.config.get("url") or "").strip()
+        url = custom_url or settings.push_relay_url.strip()
         if not url:
             raise ChannelError("push_relay channel missing 'url' (or PUSH_RELAY_URL)")
         headers = {"Content-Type": "application/json"}
-        api_key = (self.config.get("api_key") or get_settings().push_relay_api_key).strip()
+        # Never leak the server's global PUSH_RELAY_API_KEY to a tenant-specified custom URL.
+        if custom_url:
+            api_key = (self.config.get("api_key") or "").strip()
+        else:
+            api_key = (self.config.get("api_key") or settings.push_relay_api_key).strip()
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         await _post(

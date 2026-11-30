@@ -154,6 +154,13 @@ export interface PrincipalInfo {
   role: "owner" | "admin" | "viewer";
   tenant_id: string;
   group_id: string | null;
+  user_account_id?: string | null;
+  email?: string | null;
+  display_name?: string | null;
+  email_verified?: boolean;
+  totp_enabled?: boolean;
+  passkey_count?: number;
+  linked_providers?: string[];
   is_platform_admin?: boolean;
 }
 
@@ -259,6 +266,7 @@ export function getAdminToken(): string {
 
 async function j<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
+    credentials: "include",
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -798,50 +806,136 @@ export const api = {
     workspace_name?: string;
     display_name?: string;
   }) =>
-    j<{
-      token: string;
-      email: string;
-      display_name: string;
-      principal: PrincipalInfo;
-      tenant: { id: string; slug: string; name: string };
-    }>(`/api/v1/auth/register`, {
+    j<AuthSessionResponse>(`/api/v1/auth/register`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
 
   loginAccount: (body: { email: string; password: string }) =>
-    j<{
-      token: string;
-      email: string;
-      display_name: string;
-      principal: PrincipalInfo;
-      tenant: { id: string; slug: string; name: string };
-    }>(`/api/v1/auth/login`, {
+    j<AuthSessionResponse | AuthMfaChallengeResponse>(`/api/v1/auth/login`, {
       method: "POST",
       body: JSON.stringify(body),
     }),
 
-  authProviders: () =>
-    j<{
-      clerk_enabled: boolean;
-      clerk_publishable_key: string;
-      clerk_issuer: string;
-      password_auth_enabled: boolean;
-    }>(`/api/v1/auth/providers`),
+  logout: () =>
+    j<{ ok: boolean }>(`/api/v1/auth/logout`, {
+      method: "POST",
+    }),
 
-  exchangeClerkSession: (clerkToken: string) =>
+  authProviders: () => j<AuthProvidersInfo>(`/api/v1/auth/providers`),
+
+  magicStart: (body: {
+    email: string;
+    workspace_name?: string;
+    display_name?: string;
+    mobile_state?: string;
+  }) =>
+    j<{ ok: boolean; email: string; expires_in_seconds: number }>(`/api/v1/auth/magic/start`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  magicVerify: (body: {
+    token?: string;
+    email?: string;
+    code?: string;
+    workspace_name?: string;
+    display_name?: string;
+  }) =>
+    j<AuthSessionResponse>(`/api/v1/auth/magic/verify`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  passwordResetStart: (email: string) =>
+    j<{ ok: boolean }>(`/api/v1/auth/password-reset/start`, {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  passwordResetConfirm: (body: {
+    email?: string;
+    code?: string;
+    token?: string;
+    new_password: string;
+  }) =>
+    j<{ ok: boolean }>(`/api/v1/auth/password-reset/confirm`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  listPasskeys: () => j<{ passkeys: UserPasskeyInfo[] }>(`/api/v1/auth/passkeys`),
+
+  deletePasskey: (id: string) =>
+    j<{ deleted: string }>(`/api/v1/auth/passkeys/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  passkeyRegisterOptions: () =>
+    j<{ challenge_id: string; options: Record<string, unknown> }>(
+      `/api/v1/auth/passkey/register/options`,
+      { method: "POST" },
+    ),
+
+  passkeyRegisterVerify: (body: {
+    challenge_id: string;
+    credential: Record<string, unknown>;
+    label?: string;
+  }) =>
+    j<{ id: string; label: string; created_at: string }>(`/api/v1/auth/passkey/register/verify`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  passkeyLoginOptions: (email?: string) =>
+    j<{ challenge_id: string; options: Record<string, unknown> }>(
+      `/api/v1/auth/passkey/login/options`,
+      {
+        method: "POST",
+        body: JSON.stringify(email ? { email } : {}),
+      },
+    ),
+
+  passkeyLoginVerify: (body: { challenge_id: string; credential: Record<string, unknown> }) =>
+    j<AuthSessionResponse>(`/api/v1/auth/passkey/login/verify`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  totpSetup: () =>
+    j<{ secret: string; otpauth_uri: string; issuer: string; email: string }>(
+      `/api/v1/auth/totp/setup`,
+      { method: "POST" },
+    ),
+
+  totpConfirm: (code: string) =>
+    j<{ enabled: boolean; recovery_codes: string[] }>(`/api/v1/auth/totp/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
+  totpVerify: (mfa_token: string, code: string) =>
+    j<AuthSessionResponse & { recovery_codes_remaining?: number }>(`/api/v1/auth/totp/verify`, {
+      method: "POST",
+      body: JSON.stringify({ mfa_token, code }),
+    }),
+
+  totpDisable: (code: string) =>
+    j<{ enabled: boolean }>(`/api/v1/auth/totp`, {
+      method: "DELETE",
+      body: JSON.stringify({ code }),
+    }),
+
+  completeMobileAuth: (state: string) =>
     j<{
-      token: string;
+      ok: boolean;
       email: string;
       display_name: string;
-      clerk_user_id: string;
-      is_new_user: boolean;
-      principal: PrincipalInfo;
       tenant: { id: string; slug: string; name: string };
-    }>(`/api/v1/auth/clerk/exchange`, {
+      redirect_url: string;
+    }>(`/api/v1/auth/mobile/complete`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${clerkToken}` },
-      body: JSON.stringify({ token: clerkToken }),
+      body: JSON.stringify({ state }),
     }),
 
   mapTileUsage: () =>
@@ -1230,12 +1324,49 @@ export interface PlatformAdminTenantRow {
   current_period_end: string | null;
 }
 
+export interface AuthProvidersInfo {
+  google_enabled: boolean;
+  apple_enabled: boolean;
+  magic_link_enabled: boolean;
+  email_otp_enabled: boolean;
+  passkeys_enabled: boolean;
+  totp_enabled: boolean;
+  password_auth_enabled: boolean;
+  mobile_browser_auth_enabled: boolean;
+}
+
+export interface AuthSessionResponse {
+  token: string;
+  email: string;
+  display_name: string;
+  is_new_user?: boolean;
+  totp_enabled?: boolean;
+  principal: PrincipalInfo;
+  tenant: { id: string; slug: string; name: string };
+}
+
+export interface AuthMfaChallengeResponse {
+  mfa_required: true;
+  mfa_token: string;
+  email: string;
+  methods: string[];
+}
+
+export interface UserPasskeyInfo {
+  id: string;
+  label: string;
+  transports: string[];
+  created_at: string | null;
+  last_used_at: string | null;
+}
+
 export interface PlatformAdminUserRow {
   id: string;
   email: string;
   display_name: string;
   role: string;
-  clerk_linked: boolean;
+  totp_enabled: boolean;
+  email_verified: boolean;
   is_active: boolean;
   tenant_id: string;
   tenant_slug: string;
@@ -1250,7 +1381,7 @@ export interface PlatformAdminOverview {
     total_tenants: number;
     active_tenants: number;
     total_users: number;
-    clerk_linked_users: number;
+    mfa_enabled_users: number;
     recent_signups_7d: number;
     total_nodes: number;
     online_nodes: number;

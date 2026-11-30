@@ -286,7 +286,7 @@ async function req<T>(
       headers.Authorization = `Bearer ${token}`;
     }
   }
-  const res = await fetch(path, { ...rest, headers });
+  const res = await fetch(path, { credentials: "include", ...rest, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail =
@@ -298,26 +298,47 @@ async function req<T>(
   return data as T;
 }
 
-export const circleApi = {
-  getAuthProviders: () =>
-    req<{
-      clerk_enabled: boolean;
-      clerk_publishable_key: string;
-      clerk_issuer: string;
-      password_auth_enabled: boolean;
-      mobile_browser_auth_enabled: boolean;
-    }>("/api/v1/auth/providers", { auth: false }),
+export interface CircleAuthProviders {
+  google_enabled: boolean;
+  apple_enabled: boolean;
+  magic_link_enabled: boolean;
+  email_otp_enabled: boolean;
+  passkeys_enabled: boolean;
+  totp_enabled: boolean;
+  password_auth_enabled: boolean;
+  mobile_browser_auth_enabled: boolean;
+}
 
-  exchangeClerkSession: (jwt: string) =>
-    req<AuthSessionResponse>("/api/v1/auth/clerk/exchange", {
+export interface CircleMfaChallenge {
+  mfa_required: true;
+  mfa_token: string;
+  email: string;
+  methods: string[];
+}
+
+export const circleApi = {
+  currentPrincipal: () =>
+    req<{
+      label: string;
+      role: string;
+      tenant_id: string;
+      user_account_id?: string | null;
+      email?: string | null;
+      display_name?: string | null;
+      totp_enabled?: boolean;
+      passkey_count?: number;
+    }>("/api/v1/auth/me"),
+
+  logout: () =>
+    req<{ ok: boolean }>("/api/v1/auth/logout", {
       method: "POST",
-      auth: false,
-      headers: { Authorization: `Bearer ${jwt}` },
-      body: JSON.stringify({ token: jwt }),
     }),
 
+  getAuthProviders: () =>
+    req<CircleAuthProviders>("/api/v1/auth/providers", { auth: false }),
+
   loginWithPassword: (email: string, password: string) =>
-    req<AuthSessionResponse>("/api/v1/auth/login", {
+    req<AuthSessionResponse | CircleMfaChallenge>("/api/v1/auth/login", {
       method: "POST",
       auth: false,
       body: JSON.stringify({ email, password }),
@@ -336,6 +357,78 @@ export const circleApi = {
         password,
         display_name: displayName || undefined,
       }),
+    }),
+
+  magicStart: (email: string, mobileState?: string) =>
+    req<{ ok: boolean; email: string; expires_in_seconds: number }>("/api/v1/auth/magic/start", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({
+        email,
+        mobile_state: mobileState || undefined,
+      }),
+    }),
+
+  magicVerify: (body: { token?: string; email?: string; code?: string }) =>
+    req<AuthSessionResponse>("/api/v1/auth/magic/verify", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify(body),
+    }),
+
+  passwordResetStart: (email: string) =>
+    req<{ ok: boolean }>("/api/v1/auth/password-reset/start", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ email }),
+    }),
+
+  passwordResetConfirm: (body: {
+    email?: string;
+    code?: string;
+    token?: string;
+    new_password: string;
+  }) =>
+    req<{ ok: boolean }>("/api/v1/auth/password-reset/confirm", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify(body),
+    }),
+
+  passkeyLoginOptions: (email?: string) =>
+    req<{ challenge_id: string; options: Record<string, unknown> }>(
+      "/api/v1/auth/passkey/login/options",
+      {
+        method: "POST",
+        auth: false,
+        body: JSON.stringify(email ? { email } : {}),
+      },
+    ),
+
+  passkeyLoginVerify: (challenge_id: string, credential: Record<string, unknown>) =>
+    req<AuthSessionResponse>("/api/v1/auth/passkey/login/verify", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ challenge_id, credential }),
+    }),
+
+  totpVerify: (mfa_token: string, code: string) =>
+    req<AuthSessionResponse>("/api/v1/auth/totp/verify", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({ mfa_token, code }),
+    }),
+
+  completeMobileAuth: (state: string) =>
+    req<{
+      ok: boolean;
+      email: string;
+      display_name: string;
+      tenant: { id: string; slug: string; name: string };
+      redirect_url: string;
+    }>("/api/v1/auth/mobile/complete", {
+      method: "POST",
+      body: JSON.stringify({ state }),
     }),
 
   getPlans: () =>

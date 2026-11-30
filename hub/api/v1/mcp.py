@@ -528,7 +528,17 @@ async def _dispatch_tool(
         payload = args.get("payload") if isinstance(args.get("payload"), dict) else {}
         if await nodes_repo.get_for_tenant(session, tenant_id, node_id) is None:
             return _tool_err(f"Node '{node_id}' not found")
-        if action in {"diagnostic_run", "migrate_hub"}:
+        _MCP_ALLOWED_ACTIONS = {
+            "ping",
+            "proxmox_start",
+            "proxmox_shutdown",
+            "proxmox_reboot",
+            "docker_pull_image",
+            "docker_restart_container",
+            "docker_stop_container",
+            "docker_update_container",
+        }
+        if action not in _MCP_ALLOWED_ACTIONS:
             return _tool_err(f"Action '{action}' is not permitted via MCP tool.")
         try:
             policy, normalized = validate_command(action, payload)

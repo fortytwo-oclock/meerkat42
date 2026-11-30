@@ -257,7 +257,7 @@ export default function PlatformAdminPage() {
               <CardContent>
                 <p className="text-2xl font-bold">{kpis.total_users}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {kpis.clerk_linked_users} Clerk SSO · +{kpis.recent_signups_7d} in last 7 days
+                  {kpis.mfa_enabled_users} 2FA enabled · +{kpis.recent_signups_7d} in last 7 days
                 </p>
               </CardContent>
             </Card>
@@ -545,10 +545,12 @@ export default function PlatformAdminPage() {
                       </Badge>
                     </td>
                     <td className="px-3 py-2.5">
-                      {u.clerk_linked ? (
-                        <Badge variant="success">Clerk SSO</Badge>
+                      {u.totp_enabled ? (
+                        <Badge variant="success">2FA Enabled</Badge>
+                      ) : u.email_verified ? (
+                        <Badge variant="outline">Verified</Badge>
                       ) : (
-                        <Badge variant="secondary">Password</Badge>
+                        <Badge variant="secondary">Standard</Badge>
                       )}
                     </td>
                     <td className="px-3 py-2.5 text-muted-foreground">

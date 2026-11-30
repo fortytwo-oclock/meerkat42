@@ -41,11 +41,7 @@ import {
   type CirclePlanCatalogItem,
   type InvitePreview,
 } from "@/lib/circle-api";
-import {
-  ClerkAccountMenu,
-  ClerkCircleSignIn,
-  isClerkEnabled,
-} from "@/components/clerk-bridge";
+import { CircleAuthCard } from "@/components/circle-auth-card";
 import { DriverSafetyModal } from "@/components/driver-safety-modal";
 import { FamilyCareModal } from "@/components/family-care-modal";
 import { InviteModal } from "@/components/invite-modal";
@@ -81,15 +77,8 @@ function formatMph(speedMps?: number | null): string | null {
 const PLACE_PRESETS = ["Home", "School", "Work", "Gym", "Soccer Field"];
 
 export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: string }) {
-  const [token, setTokenState] = useState<string>("");
-
-  // Auth form fallback (local-staging / email+password)
+  const [authenticated, setAuthenticated] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
-  const [emailInput, setEmailInput] = useState("");
-  const [passwordInput, setPasswordInput] = useState("");
-  const [nameInput, setNameInput] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
 
   // Circle data
   const [me, setMe] = useState<{ email: string; display_name: string; plan: CirclePlanCatalogItem } | null>(null);
@@ -138,19 +127,33 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
   const [driverSafetyMember, setDriverSafetyMember] = useState<CircleMemberItem | null>(null);
   const [careModalMember, setCareModalMember] = useState<CircleMemberItem | null>(null);
 
-  // Sync token on load and on Clerk bridge events
-  useEffect(() => {
-    const sync = () => {
-      setTokenState(getHubToken());
-    };
-    sync();
-    window.addEventListener("meerkat-circle:auth-changed", sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener("meerkat-circle:auth-changed", sync);
-      window.removeEventListener("storage", sync);
-    };
+  const verifySession = useCallback(async () => {
+    try {
+      const principal = await circleApi.currentPrincipal();
+      if (principal && principal.label !== "anonymous") {
+        setAuthenticated(true);
+        return;
+      }
+      setAuthenticated(false);
+    } catch {
+      if (getHubToken()) setHubToken("");
+      setAuthenticated(false);
+    }
   }, []);
+
+  // Verify HttpOnly cookie session (or legacy Bearer token) on load and auth changes
+  useEffect(() => {
+    void verifySession();
+    const onAuthChanged = () => {
+      void verifySession();
+    };
+    window.addEventListener("meerkat-circle:auth-changed", onAuthChanged);
+    window.addEventListener("storage", onAuthChanged);
+    return () => {
+      window.removeEventListener("meerkat-circle:auth-changed", onAuthChanged);
+      window.removeEventListener("storage", onAuthChanged);
+    };
+  }, [verifySession]);
 
   // Load public plan catalog once
   useEffect(() => {
@@ -200,7 +203,6 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
   }, [joinCode]);
 
   const loadCircles = useCallback(async () => {
-    if (!getHubToken()) return;
     setLoadingCircles(true);
     try {
       const res = await circleApi.listCircles();
@@ -214,7 +216,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
       const status = (err as { status?: number })?.status;
       if (status === 401) {
         setHubToken("");
-        setTokenState("");
+        setAuthenticated(false);
       }
     } finally {
       setLoadingCircles(false);
@@ -222,11 +224,11 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
   }, []);
 
   useEffect(() => {
-    if (!token) return;
+    if (!authenticated) return;
     void loadCircles();
     const timer = setInterval(loadCircles, 12000);
     return () => clearInterval(timer);
-  }, [token, loadCircles]);
+  }, [authenticated, loadCircles]);
 
   const activeCircle =
     circles.find((c) => c.id === activeCircleId) || circles[0] || null;
@@ -247,32 +249,14 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
     }
   }, [loadCircles]);
 
-  const handlePasswordAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthBusy(true);
-    setAuthError(null);
+  const handleLocalSignOut = async () => {
     try {
-      const res =
-        authMode === "signup"
-          ? await circleApi.registerWithPassword(
-              emailInput.trim(),
-              passwordInput,
-              nameInput.trim() || undefined,
-            )
-          : await circleApi.loginWithPassword(emailInput.trim(), passwordInput);
-      setHubToken(res.token);
-      setTokenState(res.token);
-      setPasswordInput("");
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Authentication failed.");
-    } finally {
-      setAuthBusy(false);
+      await circleApi.logout();
+    } catch {
+      // ignore
     }
-  };
-
-  const handleLocalSignOut = () => {
     setHubToken("");
-    setTokenState("");
+    setAuthenticated(false);
     setCircles([]);
     setMe(null);
     setActiveTrail(null);
@@ -552,7 +536,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
   // Render the welcome landing page immediately during SSR so crawlers and
   // first-paint visitors see the full indexable content instead of an empty
   // loading shell; signed-in sessions hydrate straight into the live circle map.
-  if (!token) {
+  if (!authenticated) {
     return (
       <main className="min-h-screen bg-[#070b14] text-slate-50">
         <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
@@ -634,7 +618,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
             </div>
           </div>
 
-          {/* Auth Card: Shares Live Clerk Production + Email/Password fallback */}
+          {/* First-Party Auth Card: Google, Apple, Passkey, Magic Link/OTP & Password */}
           <div className="lg:col-span-6">
             <div className="rounded-2xl border border-slate-800 bg-[#0d1321] p-6 shadow-2xl">
               <div className="mb-4 flex items-center justify-between">
@@ -643,7 +627,7 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                     {authMode === "signin" ? "Sign in to Meerkat Circle" : "Create your free account"}
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Sign in with Apple, Google, or your email address
+                    Sign in with Google, Passkey, email code, or password
                   </p>
                 </div>
                 <div className="inline-flex rounded-lg border border-slate-700 bg-[#070b14] p-0.5 text-xs">
@@ -668,71 +652,12 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
                 </div>
               </div>
 
-              {isClerkEnabled ? (
-                <ClerkCircleSignIn mode={authMode} />
-              ) : (
-                <form onSubmit={handlePasswordAuth} className="space-y-3.5">
-                  {authMode === "signup" && (
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-300">
-                        Your Name
-                      </label>
-                      <input
-                        type="text"
-                        value={nameInput}
-                        onChange={(e) => setNameInput(e.target.value)}
-                        placeholder="e.g. Maya Rivera"
-                        className="w-full rounded-xl border border-slate-700 bg-[#070b14] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-300">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={emailInput}
-                      onChange={(e) => setEmailInput(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full rounded-xl border border-slate-700 bg-[#070b14] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-300">
-                      Password
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      minLength={authMode === "signup" ? 8 : 1}
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      placeholder={authMode === "signup" ? "At least 8 characters" : "••••••••"}
-                      className="w-full rounded-xl border border-slate-700 bg-[#070b14] px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-
-                  {authError && (
-                    <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                      {authError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={authBusy}
-                    className="w-full rounded-xl bg-emerald-500 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
-                  >
-                    {authBusy
-                      ? "Please wait…"
-                      : authMode === "signup"
-                        ? "Create Free Account"
-                        : "Sign In"}
-                  </button>
-                </form>
-              )}
+              <CircleAuthCard
+                mode={authMode}
+                onAuthenticated={() => {
+                  setAuthenticated(true);
+                }}
+              />
               <p className="mt-4 text-center text-[11px] leading-relaxed text-slate-500">
                 We never track you without permission or share your location with anyone outside
                 your chosen Circle.{" "}
@@ -780,17 +705,13 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
               <p className="text-[11px] text-slate-400">{me?.email}</p>
             </div>
           </div>
-          {isClerkEnabled ? (
-            <ClerkAccountMenu onLocalSignOut={handleLocalSignOut} />
-          ) : (
-            <button
-              type="button"
-              onClick={handleLocalSignOut}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-            >
-              <LogOut className="h-3.5 w-3.5" /> Sign out
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => void handleLocalSignOut()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Sign out
+          </button>
         </header>
 
         <section className="mx-auto max-w-4xl px-6 pb-16 pt-4">
@@ -1004,18 +925,14 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
             >
               <RefreshCw className={`h-4 w-4 ${loadingCircles ? "animate-spin" : ""}`} />
             </button>
-            {isClerkEnabled ? (
-              <ClerkAccountMenu onLocalSignOut={handleLocalSignOut} />
-            ) : (
-              <button
-                type="button"
-                onClick={handleLocalSignOut}
-                title="Sign out"
-                className="rounded-lg border border-slate-700/80 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => void handleLocalSignOut()}
+              title="Sign out"
+              className="rounded-lg border border-slate-700/80 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
         </div>
 

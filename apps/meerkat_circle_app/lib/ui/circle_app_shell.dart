@@ -1313,7 +1313,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
     }
   }
 
-  Future<void> _signInWithClerkBrowser() async {
+  Future<void> _signInWithBrowser() async {
     final hubUrl = _hubUrlCtrl.text.trim().isEmpty
         ? kDefaultHubUrl
         : _hubUrlCtrl.text.trim();
@@ -1329,7 +1329,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
                   : Platform.isWindows
                       ? 'windows'
                       : 'linux';
-      final start = await _client.startClerkMobileAuth(
+      final start = await _client.startMobileBrowserAuth(
         deviceName: Platform.localHostname,
         platform: platform,
       );
@@ -1349,7 +1349,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
         }
         ({bool completed, String token, String email, String displayName}) poll;
         try {
-          poll = await _client.pollClerkMobileAuth(
+          poll = await _client.pollMobileBrowserAuth(
             state: start.state,
             pollToken: start.pollToken,
           );
@@ -1890,7 +1890,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
               ),
               const SizedBox(height: 24),
               FilledButton.icon(
-                onPressed: _busy ? null : _signInWithClerkBrowser,
+                onPressed: _busy ? null : _signInWithBrowser,
                 icon: const Icon(Icons.login, size: 22),
                 label: Text(
                   _busy
@@ -1906,7 +1906,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Sign in with Apple, Google, or your email address.',
+                'Sign in with Google, Passkey, email code, or password.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: Colors.white60),
               ),

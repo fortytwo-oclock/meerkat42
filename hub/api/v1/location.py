@@ -263,7 +263,7 @@ async def ingest_owntracks(
     if norm_platform not in {"ios", "android"}:
         norm_platform = "ios"
 
-    target_group = (circle or identity.group_slug or "family").strip()
+    target_group = (identity.group_slug or circle or "family").strip()
     remote_ip = request.client.host if request.client else "unknown"
 
     try:

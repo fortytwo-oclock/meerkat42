@@ -55,7 +55,6 @@ services:
       REDIS_URL: redis://redis:6379/0
       CORS_ORIGINS: https://${DOMAIN:?set DOMAIN},https://${CIRCLE_DOMAIN:-circle.openmeerkat.com},https://meerkatcircle.app,https://www.meerkatcircle.app,https://meerkatcircle.com,https://www.meerkatcircle.com
       CIRCLE_APP_URL: ${CIRCLE_APP_URL:-https://meerkatcircle.app}
-      CIRCLE_CLERK_AUTH_URL: ${CIRCLE_CLERK_AUTH_URL:-https://circle.openmeerkat.com}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN}
       PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
@@ -100,11 +99,16 @@ services:
       BILLING_SMTP_PASSWORD: ${BILLING_SMTP_PASSWORD:-}
       BILLING_SMTP_SSL: ${BILLING_SMTP_SSL:-false}
       BILLING_SMTP_STARTTLS: ${BILLING_SMTP_STARTTLS:-true}
-      CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
-      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
-      CLERK_ISSUER: ${CLERK_ISSUER:-}
-      CLERK_JWKS_URL: ${CLERK_JWKS_URL:-}
-      CLERK_JWT_KEY: ${CLERK_JWT_KEY:-}
+      HUB_DATA_ENCRYPTION_KEY: ${HUB_DATA_ENCRYPTION_KEY:-}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      APPLE_SIGNIN_CLIENT_ID: ${APPLE_SIGNIN_CLIENT_ID:-}
+      APPLE_SIGNIN_TEAM_ID: ${APPLE_SIGNIN_TEAM_ID:-}
+      APPLE_SIGNIN_KEY_ID: ${APPLE_SIGNIN_KEY_ID:-}
+      APPLE_SIGNIN_PRIVATE_KEY: ${APPLE_SIGNIN_PRIVATE_KEY:-}
+      AUTH_MAGIC_LINK_ENABLED: ${AUTH_MAGIC_LINK_ENABLED:-true}
+      AUTH_PASSKEYS_ENABLED: ${AUTH_PASSKEYS_ENABLED:-true}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
       CARTO_BASEMAPS_API_KEY: ${CARTO_BASEMAPS_API_KEY:-}
       CARTO_MONTHLY_LIMIT: ${CARTO_MONTHLY_LIMIT:-1000000}
       CARTO_MONTHLY_HARD_CAP: ${CARTO_MONTHLY_HARD_CAP:-950000}
@@ -157,12 +161,9 @@ services:
       dockerfile: deploy/Dockerfile.frontend
       args:
         HUB_URL: http://hub:8080
-        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
     restart: unless-stopped
     environment:
       HUB_URL: http://hub:8080
-      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
-      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
     depends_on:
       hub:
         condition: service_healthy
@@ -174,12 +175,9 @@ services:
       dockerfile: deploy/Dockerfile.circle
       args:
         HUB_URL: http://hub:8080
-        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
     restart: unless-stopped
     environment:
       HUB_URL: http://hub:8080
-      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
-      CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
     depends_on:
       hub:
         condition: service_healthy

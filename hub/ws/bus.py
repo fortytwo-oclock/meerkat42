@@ -183,20 +183,34 @@ class EventBus:
             return None
 
     async def _listen(self) -> None:
-        try:
-            async for message in self._pubsub.listen():
-                if message.get("type") != "message":
-                    continue
-                try:
-                    await self._handle_backplane_message(
-                        message["channel"], message["data"]
-                    )
-                except Exception:
-                    log.exception("invalid or undeliverable realtime backplane message")
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("Redis realtime listener stopped unexpectedly")
+        backoff = 1.0
+        while True:
+            try:
+                async for message in self._pubsub.listen():
+                    backoff = 1.0
+                    if message.get("type") != "message":
+                        continue
+                    try:
+                        await self._handle_backplane_message(
+                            message["channel"], message["data"]
+                        )
+                    except Exception:
+                        log.exception("invalid or undeliverable realtime backplane message")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.warning("Redis realtime listener disconnected; reconnecting in %.1fs", backoff, exc_info=True)
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2.0, 30.0)
+                if self._redis is not None:
+                    try:
+                        self._pubsub = self._redis.pubsub()
+                        await self._pubsub.subscribe(
+                            self._events_channel,
+                            self._commands_channel(self._instance_id),
+                        )
+                    except Exception:
+                        log.warning("Redis Pub/Sub resubscribe failed", exc_info=True)
 
     async def _handle_backplane_message(self, channel: str, raw: str) -> None:
         data = json.loads(raw)

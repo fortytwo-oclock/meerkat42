@@ -33,17 +33,21 @@ async def create(
     role: Role,
     group_id: str | None,
     created_by: str,
+    user_account_id: str | None = None,
+    expires_at: datetime | None = None,
 ) -> tuple[ApiToken, str]:
     from hub.deps import token_hash
 
     raw = generate_raw()
     tok = ApiToken(
         tenant_id=tenant_id,
+        user_account_id=user_account_id,
         name=name,
         token_hash=token_hash(raw),
         role=role,
         group_id=group_id,
         created_by=created_by,
+        expires_at=expires_at,
     )
     session.add(tok)
     await session.flush()
@@ -71,6 +75,7 @@ def public(tok: ApiToken) -> dict:
         "group_id": tok.group_id,
         "created_at": tok.created_at,
         "created_by": tok.created_by,
+        "expires_at": tok.expires_at,
         "last_used_at": tok.last_used_at,
         "revoked": tok.revoked_at is not None,
     }

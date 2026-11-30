@@ -83,7 +83,22 @@ func DownloadAndVerify(ctx context.Context, rawURL, expectedSHA256, dir string) 
 	if err != nil {
 		return "", 0, err
 	}
-	client := &http.Client{Timeout: 120 * time.Second}
+	initialScheme := ""
+	if req.URL != nil {
+		initialScheme = strings.ToLower(req.URL.Scheme)
+	}
+	client := &http.Client{
+		Timeout: 120 * time.Second,
+		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("stopped after 5 redirects")
+			}
+			if initialScheme == "https" && next.URL != nil && strings.ToLower(next.URL.Scheme) != "https" {
+				return fmt.Errorf("refusing redirect downgrade from https to %s", next.URL.Scheme)
+			}
+			return nil
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", 0, fmt.Errorf("download failed: %w", err)

@@ -126,6 +126,7 @@ class Settings(BaseSettings):
     apple_app_store_key_id: str = ""
     # PEM-encoded or base64-encoded AuthKey_XXXX.p8 private key
     apple_app_store_private_key: str = ""
+    apple_allow_sandbox_fallback: bool = False
     google_play_package_name: str = "com.openmeerkat.app"
     # Raw JSON string or base64-encoded Google Cloud Service Account JSON
     google_play_service_account_json: str = ""
@@ -138,7 +139,6 @@ class Settings(BaseSettings):
     cloud_base_domain: str = ""
     cloud_primary_url: str = "https://app.openmeerkat.com"
     circle_app_url: str = "https://meerkatcircle.app"
-    circle_clerk_auth_url: str = "https://circle.openmeerkat.com"
     stripe_family_circle_product_id: str = ""
     stripe_family_circle_monthly_price_id: str = ""
     stripe_family_circle_yearly_price_id: str = ""
@@ -153,17 +153,22 @@ class Settings(BaseSettings):
     meshcentral_login_cookie_key: str = ""
     meshcentral_admin_user: str = "omk_system"
     meshcentral_admin_pass: str = ""
-    cloud_reserved_subdomains: str = "www,api,app,docs,status,mail,cdn,admin,default,clerk,accounts,clkmail,remote"
+    cloud_reserved_subdomains: str = "www,api,app,docs,status,mail,cdn,admin,default,remote"
     edge_ingest_url: str = "https://ingest.openmeerkat.com"
     edge_admin_secret: str = ""
 
-    # --- Clerk Cloud Authentication (optional dual-mode) ---------------
-    # Leave empty on self-hosted hubs to keep 100% standalone built-in auth.
-    clerk_publishable_key: str = ""
-    clerk_secret_key: str = ""
-    clerk_issuer: str = ""
-    clerk_jwks_url: str = ""
-    clerk_jwt_key: str = ""
+    # --- First-Party Auth (Google, Apple, Magic Links, Passkeys, TOTP) --
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    apple_signin_client_id: str = ""
+    apple_signin_team_id: str = ""
+    apple_signin_key_id: str = ""
+    apple_signin_private_key: str = ""
+    hub_data_encryption_key: str = ""
+    session_cookie_name: str = "omk_session"
+    session_ttl_days: int = 30
+    auth_magic_link_enabled: bool = True
+    auth_passkeys_enabled: bool = True
 
     # --- CARTO Basemaps Commercial Tile Proxy & Usage Metering ---------
     carto_basemaps_api_key: str = ""

@@ -12,8 +12,7 @@
     "lint": "next lint"
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.10.10",
-    "@clerk/ui": "^1.46.0",
+    "@simplewebauthn/browser": "^14.0.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.417.0",
     "maplibre-gl": "^6.20.0",

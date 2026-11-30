@@ -87,8 +87,8 @@ export default function PrivacyPolicyPage() {
             <ul className="list-disc space-y-1.5 pl-5">
               <li>
                 <strong className="text-slate-100">Account Details:</strong> Your name, email
-                address, and sign-in credentials (via Clerk or email/password) so your family knows
-                who you are.
+                address, and sign-in credentials (Google, Apple, Passkey, email code, or password)
+                so your family knows who you are.
               </li>
               <li>
                 <strong className="text-slate-100">Voluntary Location &amp; Device Status:</strong>{" "}
@@ -148,8 +148,11 @@ export default function PrivacyPolicyPage() {
             </p>
             <ul className="list-disc space-y-1.5 pl-5">
               <li>
-                <strong className="text-slate-100">Clerk (Authentication):</strong> Handles secure
-                account sign-in (Apple, Google, or email).
+                <strong className="text-slate-100">
+                  OpenMeerkat First-Party Authentication (Google / Apple / Passkeys / Email OTP):
+                </strong>{" "}
+                Handles secure account sign-in directly on OpenMeerkat infrastructure without
+                third-party auth brokers.
               </li>
               <li>
                 <strong className="text-slate-100">Stripe / Apple / Google (Billing):</strong>{" "}

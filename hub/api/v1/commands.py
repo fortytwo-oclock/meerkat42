@@ -55,6 +55,11 @@ async def create_command(
             if existing.node_id != node_id or existing.action != request.action or existing.payload != request.payload:
                 raise HTTPException(status_code=409, detail="Idempotency-Key was used for a different command")
             return public(existing)
+    if request.action in {"agent_update", "meshagent_install", "meshagent_uninstall"}:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Action '{request.action}' must be initiated through its dedicated verified endpoint (/agent-updates or /remote-access).",
+        )
     try:
         policy, normalized_payload = validate_command(request.action, request.payload)
     except CommandPolicyError as exc:

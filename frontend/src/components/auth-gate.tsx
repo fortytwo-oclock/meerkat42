@@ -6,13 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { FirstPartyAuthCard } from "@/components/first-party-auth-card";
 import { api, setAdminToken, type PrincipalInfo } from "@/lib/api";
-import {
-  ClerkNavControls,
-  ClerkSignInWidget,
-  isClerkEnabled,
-} from "@/components/clerk-provider-bridge";
 
 const PUBLIC_PATHS = new Set(["/login", "/signup", "/auth/mobile"]);
 const PUBLIC_BROWSABLE_PATHS = new Set(["/marketplace"]);
@@ -26,22 +21,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
   const [principal, setPrincipal] = useState<PrincipalInfo | null>(null);
   const [productName, setProductName] = useState("OpenMeerkat");
-  const [ssoUrl, setSsoUrl] = useState<string | null>(null);
-  const [ssoProvider, setSsoProvider] = useState<string>("SSO");
-
-  const [mode, setMode] = useState<"account" | "token">("account");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [tokenInput, setTokenInput] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const checkAuth = useCallback(async () => {
     try {
       const me = await api.currentPrincipal();
       setPrincipal(me);
       setStatus("authenticated");
-      setError(null);
     } catch {
       setPrincipal(null);
       setStatus("unauthenticated");
@@ -60,78 +45,29 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         if (b?.product_name) setProductName(b.product_name);
       })
       .catch(() => {});
-    api
-      .ssoConfig()
-      .then((s) => {
-        if (s?.enabled && s.authorization_endpoint) {
-          setSsoUrl("/api/v1/sso/login");
-          setSsoProvider(s.provider_name || "SSO");
-        }
-      })
-      .catch(() => {});
     return () => {
       window.removeEventListener("meerkat:auth-changed", onAuthChanged);
     };
   }, [checkAuth, pathname]);
 
-  const handleAccountLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setError(null);
+  const handleLogout = async () => {
     try {
-      const res = await api.loginAccount({ email: email.trim(), password });
-      setAdminToken(res.token);
-      setPrincipal(res.principal);
-      setPassword("");
-      setStatus("authenticated");
-      if (isPublicRoute) {
-        router.push("/portal");
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid email or password.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleTokenLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = tokenInput.trim();
-    if (!trimmed) {
-      setError("Enter your Admin or API token to sign in.");
-      return;
-    }
-    setSubmitting(true);
-    setError(null);
-    setAdminToken(trimmed);
-    try {
-      const me = await api.currentPrincipal();
-      setPrincipal(me);
-      setTokenInput("");
-      setStatus("authenticated");
+      await api.logout();
     } catch {
-      setAdminToken("");
-      setError("Invalid or revoked token. Please check your credentials and try again.");
-    } finally {
-      setSubmitting(false);
+      // ignore if token already invalid
     }
-  };
-
-  const handleLogout = () => {
     setAdminToken("");
     setPrincipal(null);
     setStatus("unauthenticated");
     router.push("/login");
   };
 
-  // Dedicated /login and /signup routes handle their own full-page experience.
   if (isPublicRoute) {
     return <>{children}</>;
   }
 
   // Publicly browsable & indexable routes (e.g. /marketplace) render full SSR
-  // content immediately for visitors and search crawlers; authenticated sessions
-  // seamlessly receive the full Control Plane navigation bar below.
+  // content immediately for visitors and search crawlers.
   if (isPublicBrowsable && status !== "authenticated") {
     return (
       <>
@@ -196,135 +132,26 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               <Badge variant="outline">Sign In</Badge>
             </div>
             <p className="text-sm text-muted-foreground">
-              Sign in with your account or operator API token to access your fleet.
+              Sign in with Google, Passkey, Magic Link / 6-digit code, or password to access your fleet.
             </p>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-1 rounded-md border bg-muted/40 p-1 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("account");
-                  setError(null);
-                }}
-                className={`rounded py-1.5 font-medium transition-colors ${
-                  mode === "account"
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {isClerkEnabled ? "Account / Social" : "Email & Password"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("token");
-                  setError(null);
-                }}
-                className={`rounded py-1.5 font-medium transition-colors ${
-                  mode === "token"
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                API / Admin Token
-              </button>
-            </div>
-
-            {mode === "account" ? (
-              isClerkEnabled ? (
-                <ClerkSignInWidget />
-              ) : (
-                <form onSubmit={handleAccountLogin} className="space-y-3">
-                  <div className="space-y-1.5">
-                    <label htmlFor="gate-email" className="text-xs font-medium text-muted-foreground">
-                      Email
-                    </label>
-                    <Input
-                      id="gate-email"
-                      type="email"
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      required
-                      autoFocus
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="gate-password" className="text-xs font-medium text-muted-foreground">
-                      Password
-                    </label>
-                    <Input
-                      id="gate-password"
-                      type="password"
-                      autoComplete="current-password"
-                      placeholder="••••••••"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-                  {error && (
-                    <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                      {error}
-                    </p>
-                  )}
-                  <Button type="submit" className="w-full" disabled={submitting}>
-                    {submitting ? "Signing in…" : "Sign In"}
-                  </Button>
-                </form>
-              )
-            ) : (
-              <form onSubmit={handleTokenLogin} className="space-y-3">
-                <div className="space-y-1.5">
-                  <label htmlFor="hub-login-token" className="text-xs font-medium text-muted-foreground">
-                    Access Token
-                  </label>
-                  <Input
-                    id="hub-login-token"
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="omk_admin_… or cpt_…"
-                    value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value)}
-                    autoFocus
-                  />
-                </div>
-                {error && (
-                  <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                    {error}
-                  </p>
-                )}
-                <Button type="submit" className="w-full" disabled={submitting}>
-                  {submitting ? "Signing in…" : "Sign In with Token"}
-                </Button>
-              </form>
-            )}
-
-            {ssoUrl && (
-              <div className="border-t pt-4">
-                <a href={ssoUrl} className="block">
-                  <Button type="button" variant="outline" className="w-full">
-                    Continue with {ssoProvider}
-                  </Button>
-                </a>
-              </div>
-            )}
-
-            {!isClerkEnabled && (
-              <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
-                <span>New to {productName}?</span>
-                <Link href="/signup" className="font-medium text-primary underline underline-offset-2">
-                  Create a free workspace →
-                </Link>
-              </div>
-            )}
+          <CardContent>
+            <FirstPartyAuthCard
+              defaultIntent="signin"
+              allowTokenTab
+              returnTo={pathname || "/portal"}
+              onAuthenticated={(me) => {
+                setPrincipal(me);
+                setStatus("authenticated");
+              }}
+            />
           </CardContent>
         </Card>
       </div>
     );
   }
+
+  const displayLabel = principal?.email || principal?.label || "Account";
 
   return (
     <>
@@ -333,7 +160,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <span className="text-muted-foreground">
-                <strong className="text-foreground">{principal.label}</strong>{" "}
+                <strong className="text-foreground">{displayLabel}</strong>{" "}
                 <Badge variant="outline" className="ml-1 text-[10px] uppercase">
                   {principal.role}
                 </Badge>
@@ -397,13 +224,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                 )}
               </nav>
             </div>
-            {isClerkEnabled ? (
-              <ClerkNavControls onLocalSignOut={handleLogout} />
-            ) : (
-              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleLogout}>
-                Sign out
-              </Button>
-            )}
+            <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={handleLogout}>
+              Sign out
+            </Button>
           </div>
         </div>
       )}

@@ -50,10 +50,21 @@ async def create_token(
             raise HTTPException(status_code=404, detail="Group not found")
         group_id = group.id
 
+    clean_name = req.name.strip()
+    if not clean_name or len(clean_name) > 200:
+        raise HTTPException(status_code=422, detail="Token name must be 1–200 characters")
+    if ":" in clean_name:
+        prefix = clean_name.split(":", 1)[0].strip().lower()
+        if prefix in {"portal", "sso", "oauth", "google", "apple", "magic", "passkey", "clerk", "mcp", "admin-token"}:
+            raise HTTPException(
+                status_code=422,
+                detail="Token name cannot use reserved identity prefixes (portal:, sso:, oauth:, magic:, passkey:).",
+            )
+
     tok, raw = await tokens_repo.create(
         session,
         tenant_id=tenant_id,
-        name=req.name,
+        name=clean_name,
         role=role,
         group_id=group_id,
         created_by=principal.label,

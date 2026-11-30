@@ -67,11 +67,17 @@ class PlatformAdminApiTest(unittest.TestCase):
                 )
                 self.assertEqual(denied.status_code, 403)
 
-                # 3. Spoofing token label as admin email from another tenant still gets 403
+                # 3. Spoofing reserved token prefix is blocked (422) and plain email label still gets 403
+                reserved_spoof = client.post(
+                    "/api/v1/tokens",
+                    headers={"Authorization": f"Bearer {cust_token}"},
+                    json={"name": "portal:boss-admin@example.com", "role": "owner"},
+                )
+                self.assertEqual(reserved_spoof.status_code, 422, reserved_spoof.text)
                 spoof = client.post(
                     "/api/v1/tokens",
                     headers={"Authorization": f"Bearer {cust_token}"},
-                    json={"name": "clerk:boss-admin@example.com", "role": "owner"},
+                    json={"name": "boss-admin@example.com", "role": "owner"},
                 )
                 self.assertEqual(spoof.status_code, 201, spoof.text)
                 spoof_tok = spoof.json()["token"]

@@ -1,37 +1,77 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Compass, ExternalLink } from "lucide-react";
-import {
-  ClerkMobileCircleAuthBridge,
-  isClerkEnabled,
-} from "@/components/clerk-bridge";
+import { CircleAuthCard } from "@/components/circle-auth-card";
+import { circleApi } from "@/lib/circle-api";
+
+function isSafeRedirect(url: string): boolean {
+  const lower = url.trim().toLowerCase();
+  return (
+    lower.startsWith("meerkatcircle://") ||
+    lower.startsWith("meerkat42://") ||
+    lower.startsWith("https://") ||
+    lower.startsWith("http://localhost") ||
+    lower.startsWith("http://127.0.0.1")
+  );
+}
 
 function MobileAuthContent() {
   const searchParams = useSearchParams();
   const stateParam = (searchParams.get("state") || "").trim();
+
+  const [checkingExisting, setCheckingExisting] = useState(true);
+  const [completing, setCompleting] = useState(false);
   const [done, setDone] = useState<{
     email: string;
     tenantName: string;
     redirectUrl: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const completedRef = useRef(false);
 
-  const handleCompleted = useCallback(
-    (info: { email: string; tenantName: string; redirectUrl: string }) => {
-      setError(null);
-      setDone(info);
-    },
-    [],
-  );
-
-  const handleError = useCallback((msg: string) => {
-    setError(msg);
-  }, []);
+  const finalizeHandoff = useCallback(async () => {
+    if (!stateParam || completedRef.current) return;
+    completedRef.current = true;
+    setCompleting(true);
+    setError(null);
+    try {
+      const res = await circleApi.completeMobileAuth(stateParam);
+      if (!isSafeRedirect(res.redirect_url)) {
+        throw new Error("Unexpected mobile callback URL.");
+      }
+      setDone({
+        email: res.email,
+        tenantName: res.tenant?.name || "Circle",
+        redirectUrl: res.redirect_url,
+      });
+    } catch (err) {
+      completedRef.current = false;
+      setError(err instanceof Error ? err.message : "Could not complete Circle sign-in.");
+    } finally {
+      setCompleting(false);
+    }
+  }, [stateParam]);
 
   useEffect(() => {
-    if (!done?.redirectUrl) return;
+    if (!stateParam) {
+      setCheckingExisting(false);
+      return;
+    }
+    circleApi
+      .currentPrincipal()
+      .then((me) => {
+        if (me?.user_account_id) {
+          return finalizeHandoff();
+        }
+      })
+      .catch(() => {})
+      .finally(() => setCheckingExisting(false));
+  }, [stateParam, finalizeHandoff]);
+
+  useEffect(() => {
+    if (!done?.redirectUrl || !isSafeRedirect(done.redirectUrl)) return;
     const timer = setTimeout(() => {
       window.location.href = done.redirectUrl;
     }, 250);
@@ -51,16 +91,13 @@ function MobileAuthContent() {
           </span>
         </div>
         <p className="mb-5 text-xs text-slate-400">
-          Sign in with your OpenMeerkat account (clerk.openmeerkat.com) to connect your Meerkat Circle app automatically.
+          Sign in with Google, Apple, Passkey, Magic Link / 6-digit code, or password to connect
+          your Meerkat Circle app automatically.
         </p>
 
         {!stateParam ? (
           <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
             Missing sign-in session. Please start sign-in from the Meerkat Circle app.
-          </p>
-        ) : !isClerkEnabled ? (
-          <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-            Clerk sign-in is not configured on this host. Use Email &amp; Password inside the Meerkat Circle app.
           </p>
         ) : done ? (
           <div className="space-y-4 py-2 text-center">
@@ -83,17 +120,23 @@ function MobileAuthContent() {
               <ExternalLink className="h-4 w-4" />
             </a>
           </div>
+        ) : checkingExisting || completing ? (
+          <p className="py-6 text-center text-xs text-slate-400">
+            {completing ? "Connecting your Meerkat Circle app…" : "Checking session…"}
+          </p>
         ) : (
           <div className="space-y-3">
             {error && (
-              <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2 text-xs text-red-200">
+              <p className="rounded-xl border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-200">
                 {error}
               </p>
             )}
-            <ClerkMobileCircleAuthBridge
-              stateParam={stateParam}
-              onCompleted={handleCompleted}
-              onError={handleError}
+            <CircleAuthCard
+              mode="signin"
+              mobileState={stateParam}
+              onAuthenticated={() => {
+                finalizeHandoff();
+              }}
             />
           </div>
         )}

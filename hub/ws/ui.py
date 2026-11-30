@@ -17,7 +17,7 @@ router = APIRouter()
 
 
 def _socket_token(websocket: WebSocket) -> str | None:
-    """Read a base64url token from a WebSocket subprotocol, never the URL."""
+    """Read a base64url token from a WebSocket subprotocol or HttpOnly session cookie."""
     offered = websocket.headers.get("sec-websocket-protocol", "")
     for protocol in (part.strip() for part in offered.split(",")):
         if not protocol.startswith("token."):
@@ -28,6 +28,11 @@ def _socket_token(websocket: WebSocket) -> str | None:
             return base64.urlsafe_b64decode(encoded + padding).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             return None
+    from hub.config import get_settings
+
+    cookie_val = websocket.cookies.get(get_settings().session_cookie_name)
+    if cookie_val:
+        return cookie_val.strip()
     return None
 
 

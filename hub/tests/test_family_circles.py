@@ -42,7 +42,6 @@ class FamilyCirclesTest(unittest.TestCase):
             settings.stripe_extended_circle_product_id,
             settings.stripe_extended_circle_monthly_price_id,
             settings.stripe_extended_circle_yearly_price_id,
-            settings.clerk_issuer,
         )
         settings.background_workers_enabled = False
         settings.stripe_secret_key = "sk_test_circles"
@@ -52,7 +51,6 @@ class FamilyCirclesTest(unittest.TestCase):
         settings.stripe_extended_circle_product_id = "prod_extended_circle"
         settings.stripe_extended_circle_monthly_price_id = "price_ext_month"
         settings.stripe_extended_circle_yearly_price_id = "price_ext_year"
-        settings.clerk_issuer = "https://clerk.openmeerkat.com"
 
         fake_stripe = _FakeStripeGateway()
         app.dependency_overrides[get_stripe_gateway] = lambda: fake_stripe
@@ -369,7 +367,6 @@ class FamilyCirclesTest(unittest.TestCase):
                 settings.stripe_extended_circle_product_id,
                 settings.stripe_extended_circle_monthly_price_id,
                 settings.stripe_extended_circle_yearly_price_id,
-                settings.clerk_issuer,
             ) = saved
 
 

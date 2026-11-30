@@ -3,9 +3,12 @@ from hub.models.alert import AlertEvent, AlertPendingCondition, AlertRule, Notif
 from hub.models.auth import (
     AgentEnrollmentToken,
     ApiToken,
+    AuthChallenge,
     EmergencyAccessGrant,
     Role,
     UserAccount,
+    UserIdentity,
+    UserPasskey,
 )
 from hub.models.billing import BillingSubscription, IssuedLicense, StripeWebhookEvent
 from hub.models.circle import (
@@ -39,8 +42,11 @@ __all__ = [
     "NotificationChannel",
     "ApiToken",
     "AgentEnrollmentToken",
+    "AuthChallenge",
     "EmergencyAccessGrant",
     "UserAccount",
+    "UserIdentity",
+    "UserPasskey",
     "Role",
     "BillingSubscription",
     "StripeWebhookEvent",

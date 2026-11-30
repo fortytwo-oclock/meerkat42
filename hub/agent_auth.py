@@ -70,7 +70,19 @@ async def authenticate_agent(
                 f"api-token:{tok.name}",
             )
 
-    # 4. Preserve zero-config local mode only while no credential mechanism exists.
-    if not settings.agent_bootstrap_token and not await token_repo.any_active(session):
-        return AgentIdentity(default_tenant_id, None, "anonymous-agent")
-    return None
+        # Non-empty credential failed all checks -> never fall through to anonymous mode.
+        return None
+
+    # 4. Preserve zero-config local mode only while no credential mechanism or user exists.
+    from sqlalchemy import func
+    from hub.models.auth import UserAccount
+
+    if settings.agent_bootstrap_token or settings.admin_token:
+        return None
+    if await token_repo.any_active(session):
+        return None
+    api_tok_count = (await session.execute(select(func.count()).select_from(ApiToken))).scalar_one()
+    user_count = (await session.execute(select(func.count()).select_from(UserAccount))).scalar_one()
+    if api_tok_count or user_count:
+        return None
+    return AgentIdentity(default_tenant_id, None, "anonymous-agent")

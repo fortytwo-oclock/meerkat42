@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { AccountSecurityPanel } from "@/components/account-security-panel";
 import { EnterpriseSettingsPanel } from "@/components/enterprise-settings-panel";
 import { MigrationAndMcpPanel } from "@/components/migration-and-mcp-panel";
 import { Action1Panel } from "@/components/action1-panel";
@@ -1224,6 +1225,7 @@ export default function SettingsPage() {
          ==================================================================== */}
       {activeTab === "enterprise" && (
         <div className="space-y-6">
+          <AccountSecurityPanel />
           <EnterpriseSettingsPanel />
         </div>
       )}

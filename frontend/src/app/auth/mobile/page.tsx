@@ -1,41 +1,88 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, ExternalLink, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ClerkMobileAuthBridge, isClerkEnabled } from "@/components/clerk-provider-bridge";
+import { FirstPartyAuthCard } from "@/components/first-party-auth-card";
+import { api } from "@/lib/api";
+
+function isSafeRedirect(url: string): boolean {
+  const lower = url.trim().toLowerCase();
+  return (
+    lower.startsWith("meerkat42://") ||
+    lower.startsWith("meerkatcircle://") ||
+    lower.startsWith("https://") ||
+    lower.startsWith("http://localhost") ||
+    lower.startsWith("http://127.0.0.1")
+  );
+}
 
 function MobileAuthContent() {
   const searchParams = useSearchParams();
   const stateParam = (searchParams.get("state") || "").trim();
   const isCircleApp = (searchParams.get("app") || "").trim().toLowerCase() === "circle";
   const appLabel = isCircleApp ? "Meerkat Circle" : "OpenMeerkat";
+
+  const [checkingExisting, setCheckingExisting] = useState(true);
+  const [completing, setCompleting] = useState(false);
   const [done, setDone] = useState<{
     email: string;
     tenantName: string;
     redirectUrl: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const completedRef = useRef(false);
 
-  const handleCompleted = useCallback(
-    (info: { email: string; tenantName: string; redirectUrl: string }) => {
-      setError(null);
-      setDone(info);
-    },
-    [],
-  );
+  const finalizeHandoff = useCallback(async () => {
+    if (!stateParam || completedRef.current) return;
+    completedRef.current = true;
+    setCompleting(true);
+    setError(null);
+    try {
+      const res = await api.completeMobileAuth(stateParam);
+      if (!isSafeRedirect(res.redirect_url)) {
+        throw new Error("Unexpected mobile callback URL.");
+      }
+      setDone({
+        email: res.email,
+        tenantName: res.tenant?.name || "Workspace",
+        redirectUrl: res.redirect_url,
+      });
+    } catch (err) {
+      completedRef.current = false;
+      setError(err instanceof Error ? err.message : "Could not complete app sign-in.");
+    } finally {
+      setCompleting(false);
+    }
+  }, [stateParam]);
 
-  const handleError = useCallback((msg: string) => {
-    setError(msg);
-  }, []);
-
-  // Automatically trigger the native app deep-link (dismisses ASWebAuthenticationSession on iOS
-  // and returns to the app on Android; desktop users complete automatically via polling).
+  // If the browser already has a valid first-party session (e.g. returning from Google/Apple OAuth
+  // or already logged in), complete the handoff immediately!
   useEffect(() => {
-    if (!done?.redirectUrl) return;
+    if (!stateParam) {
+      setCheckingExisting(false);
+      return;
+    }
+    api
+      .currentPrincipal()
+      .then((me) => {
+        if (me?.user_account_id) {
+          return finalizeHandoff();
+        }
+      })
+      .catch(() => {
+        // Not signed in yet — show the FirstPartyAuthCard below.
+      })
+      .finally(() => {
+        setCheckingExisting(false);
+      });
+  }, [stateParam, finalizeHandoff]);
+
+  useEffect(() => {
+    if (!done?.redirectUrl || !isSafeRedirect(done.redirectUrl)) return;
     const timer = setTimeout(() => {
       window.location.href = done.redirectUrl;
     }, 250);
@@ -56,17 +103,14 @@ function MobileAuthContent() {
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            Sign in with Google, Apple, GitHub, or email to connect your {appLabel} app automatically.
+            Sign in with Google, Apple, Passkey, Magic Link / 6-digit code, or password to connect
+            your {appLabel} app automatically.
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
           {!stateParam ? (
             <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               Missing sign-in session. Please launch sign-in from the {appLabel} app.
-            </p>
-          ) : !isClerkEnabled ? (
-            <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              Clerk sign-in is not configured on this Hub. Use Email &amp; Password inside the {appLabel} app.
             </p>
           ) : done ? (
             <div className="space-y-4 py-2 text-center">
@@ -87,9 +131,14 @@ function MobileAuthContent() {
                 </Button>
               </a>
               <p className="text-[11px] text-muted-foreground">
-                On Windows or macOS, you can also close this tab — your {appLabel} app signs in automatically.
+                On Windows or macOS, you can also close this tab — your {appLabel} app signs in
+                automatically.
               </p>
             </div>
+          ) : checkingExisting || completing ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              {completing ? `Connecting your ${appLabel} app…` : "Checking existing session…"}
+            </p>
           ) : (
             <>
               {error && (
@@ -97,10 +146,14 @@ function MobileAuthContent() {
                   {error}
                 </p>
               )}
-              <ClerkMobileAuthBridge
-                stateParam={stateParam}
-                onCompleted={handleCompleted}
-                onError={handleError}
+              <FirstPartyAuthCard
+                defaultIntent="signin"
+                allowTokenTab={false}
+                mobileState={stateParam}
+                hideFooterLinks
+                onAuthenticated={() => {
+                  finalizeHandoff();
+                }}
               />
             </>
           )}

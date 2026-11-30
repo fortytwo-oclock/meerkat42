@@ -231,12 +231,46 @@ class HubClient {
     );
   }
 
-  Future<({bool clerkEnabled, bool mobileBrowserAuthEnabled})>
-      getAuthProviders() async {
+  Future<
+      ({
+        bool googleEnabled,
+        bool appleEnabled,
+        bool magicLinkEnabled,
+        bool passkeysEnabled,
+        bool mobileBrowserAuthEnabled,
+      })> getAuthProviders() async {
     final json = await _request('GET', '/api/v1/auth/providers');
-    final clerk = json['clerk_enabled'] == true;
-    final mobile = json['mobile_browser_auth_enabled'] == true || clerk;
-    return (clerkEnabled: clerk, mobileBrowserAuthEnabled: mobile);
+    return (
+      googleEnabled: json['google_enabled'] == true,
+      appleEnabled: json['apple_enabled'] == true,
+      magicLinkEnabled: json['magic_link_enabled'] != false,
+      passkeysEnabled: json['passkeys_enabled'] != false,
+      mobileBrowserAuthEnabled: json['mobile_browser_auth_enabled'] != false,
+    );
+  }
+
+  Future<void> startEmailOtp({required String email}) async {
+    await _request('POST', '/api/v1/auth/magic/start', body: {
+      'email': email.trim(),
+    });
+  }
+
+  Future<({String token, String tenantName, String tenantSlug, String email})>
+      verifyEmailOtp({
+    required String email,
+    required String code,
+  }) async {
+    final json = await _request('POST', '/api/v1/auth/magic/verify', body: {
+      'email': email.trim(),
+      'code': code.trim(),
+    });
+    final tenant = json['tenant'] as Map<String, dynamic>? ?? const {};
+    return (
+      token: json['token'] as String? ?? '',
+      tenantName: tenant['name'] as String? ?? 'OpenMeerkat Workspace',
+      tenantSlug: tenant['slug'] as String? ?? 'default',
+      email: json['email'] as String? ?? email.trim(),
+    );
   }
 
   Future<({String state, String pollToken, String authUrl, String callbackScheme})>

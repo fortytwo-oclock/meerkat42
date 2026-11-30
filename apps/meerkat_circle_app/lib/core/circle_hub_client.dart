@@ -14,7 +14,7 @@ class CircleApiException implements Exception {
 }
 
 /// Zero-dependency HTTP client for the OpenMeerkat Hub 1-Payer Circles API,
-/// Clerk mobile browser auth handoff, and `/api/v1/agent/checkin`.
+/// first-party mobile browser auth handoff, Email OTP, and `/api/v1/agent/checkin`.
 class CircleHubClient {
   CircleHubClient({required this.config});
 
@@ -56,20 +56,54 @@ class CircleHubClient {
     }
   }
 
-  // -- Clerk Mobile Browser Auth Handoff (/api/v1/auth/mobile/{start,poll}) --
+  // -- First-Party Mobile Browser Auth Handoff (/api/v1/auth/mobile/{start,poll}) --
 
-  Future<({bool clerkEnabled, bool mobileBrowserAuthEnabled})>
-      getAuthProviders() async {
+  Future<
+      ({
+        bool googleEnabled,
+        bool appleEnabled,
+        bool magicLinkEnabled,
+        bool passkeysEnabled,
+        bool mobileBrowserAuthEnabled,
+      })> getAuthProviders() async {
     final json = await _request('GET', '/api/v1/auth/providers', authenticated: false);
-    final clerk = json['clerk_enabled'] == true;
     return (
-      clerkEnabled: clerk,
-      mobileBrowserAuthEnabled: json['mobile_browser_auth_enabled'] == true || clerk,
+      googleEnabled: json['google_enabled'] == true,
+      appleEnabled: json['apple_enabled'] == true,
+      magicLinkEnabled: json['magic_link_enabled'] != false,
+      passkeysEnabled: json['passkeys_enabled'] != false,
+      mobileBrowserAuthEnabled: json['mobile_browser_auth_enabled'] != false,
+    );
+  }
+
+  Future<void> startEmailOtp({required String email}) async {
+    await _request(
+      'POST',
+      '/api/v1/auth/magic/start',
+      authenticated: false,
+      body: {'email': email.trim()},
+    );
+  }
+
+  Future<({String token, String email, String displayName})> verifyEmailOtp({
+    required String email,
+    required String code,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/api/v1/auth/magic/verify',
+      authenticated: false,
+      body: {'email': email.trim(), 'code': code.trim()},
+    );
+    return (
+      token: (json['token'] as String?) ?? '',
+      email: (json['email'] as String?) ?? email.trim(),
+      displayName: (json['display_name'] as String?) ?? '',
     );
   }
 
   Future<({String state, String pollToken, String authUrl, String callbackScheme})>
-      startClerkMobileAuth({String? deviceName, String? platform}) async {
+      startMobileBrowserAuth({String? deviceName, String? platform}) async {
     final json = await _request(
       'POST',
       '/api/v1/auth/mobile/start',
@@ -90,7 +124,7 @@ class CircleHubClient {
   }
 
   Future<({bool completed, String token, String email, String displayName})>
-      pollClerkMobileAuth({
+      pollMobileBrowserAuth({
     required String state,
     required String pollToken,
   }) async {
