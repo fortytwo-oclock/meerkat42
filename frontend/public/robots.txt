@@ -1,0 +1,4 @@
+# OpenMeerkat Cloud Control Plane (authenticated app shell — intentionally noindex)
+# Public marketing & documentation live at https://openmeerkat.com/
+User-agent: *
+Disallow: /

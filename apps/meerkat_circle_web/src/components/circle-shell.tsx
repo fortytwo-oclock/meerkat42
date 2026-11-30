@@ -82,7 +82,6 @@ const PLACE_PRESETS = ["Home", "School", "Work", "Gym", "Soccer Field"];
 
 export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: string }) {
   const [token, setTokenState] = useState<string>("");
-  const [authReady, setAuthReady] = useState(false);
 
   // Auth form fallback (local-staging / email+password)
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
@@ -143,7 +142,6 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
   useEffect(() => {
     const sync = () => {
       setTokenState(getHubToken());
-      setAuthReady(true);
     };
     sync();
     window.addEventListener("meerkat-circle:auth-changed", sync);
@@ -550,15 +548,10 @@ export function CircleShell({ initialInviteCode = "" }: { initialInviteCode?: st
         }
       : null;
 
-  if (!authReady) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#070b14] text-sm text-slate-400">
-        Starting Meerkat Circle…
-      </div>
-    );
-  }
-
   // ==================== UNAUTHENTICATED WELCOME & SIGN-IN ====================
+  // Render the welcome landing page immediately during SSR so crawlers and
+  // first-paint visitors see the full indexable content instead of an empty
+  // loading shell; signed-in sessions hydrate straight into the live circle map.
   if (!token) {
     return (
       <main className="min-h-screen bg-[#070b14] text-slate-50">

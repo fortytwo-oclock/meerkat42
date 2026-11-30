@@ -1,0 +1,10 @@
+# Meerkat Circle
+
+> Private, ad-free Friends & Family location sharing app powered by OpenMeerkat (42 O'Clock Studios / Frequency 42 LLC). One person pays; everyone else joins free with a 6-character circle code.
+
+## Key Pages
+- [Home](https://meerkatcircle.app/): Live family map overview, arrival & departure alerts, driving safety, and iOS/Android/Web access.
+- [Pricing](https://meerkatcircle.app/pricing): Free tier and Family / Extended Circle plans where only the organizer pays.
+- [Join a Circle](https://meerkatcircle.app/join): Enter a 6-character invite code to join a family or friend circle free.
+- [Privacy Policy](https://meerkatcircle.app/privacy): Zero data brokering and strict location privacy guarantees.
+- [Terms of Service](https://meerkatcircle.app/terms): Terms of service for Meerkat Circle.
