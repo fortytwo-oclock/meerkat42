@@ -80,6 +80,21 @@ class HubClient {
     await _request('POST', '/api/v1/alerts/${Uri.encodeComponent(alertId)}/ack');
   }
 
+  Future<List<GeofenceZoneSummary>> listGeofences() async {
+    try {
+      final json = await _request('GET', '/api/v1/geofences');
+      final rawList = (json['geofences'] as List<dynamic>? ?? const []);
+      return rawList
+          .whereType<Map<String, dynamic>>()
+          .map(GeofenceZoneSummary.fromJson)
+          .where((z) => z.enabled)
+          .toList();
+    } catch (_) {
+      // Geofences require Pro/Enterprise; skip gracefully on Community/Home tiers.
+      return const [];
+    }
+  }
+
   Future<({String tier, List<EnterpriseFeatureStatus> enterprise})>
       getLicenseFeatures() async {
     final json = await _request('GET', '/api/v1/license/features');

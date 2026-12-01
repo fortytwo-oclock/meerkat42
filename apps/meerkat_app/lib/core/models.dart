@@ -279,6 +279,35 @@ class StorePlanItem {
   }
 }
 
+class GeofenceZoneSummary {
+  const GeofenceZoneSummary({
+    required this.id,
+    required this.name,
+    required this.lat,
+    required this.lon,
+    required this.radiusM,
+    this.enabled = true,
+  });
+
+  final String id;
+  final String name;
+  final double lat;
+  final double lon;
+  final double radiusM;
+  final bool enabled;
+
+  factory GeofenceZoneSummary.fromJson(Map<String, dynamic> json) {
+    return GeofenceZoneSummary(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] as String?) ?? 'Zone',
+      lat: (json['lat'] as num).toDouble(),
+      lon: (json['lon'] as num).toDouble(),
+      radiusM: (json['radius_m'] as num?)?.toDouble() ?? 200,
+      enabled: json['enabled'] != false,
+    );
+  }
+}
+
 Map<String, dynamic> decodeJsonObject(String raw) {
   final decoded = jsonDecode(raw);
   if (decoded is Map<String, dynamic>) return decoded;

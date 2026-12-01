@@ -44,7 +44,9 @@ class _OpenFreeMapViewState extends State<OpenFreeMapView> {
   int _lastFocusSeq = 0;
 
   bool get _useWebView {
-    if (!Platform.isIOS && !Platform.isAndroid) return false;
+    if (!Platform.isIOS && !Platform.isAndroid && !Platform.isMacOS) {
+      return false;
+    }
     // Flutter widget tests run on Linux/macOS host; keep guard safe if platform overridden
     return WebViewPlatform.instance != null;
   }
@@ -54,8 +56,11 @@ class _OpenFreeMapViewState extends State<OpenFreeMapView> {
     super.initState();
     if (_useWebView) {
       final ctrl = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setBackgroundColor(const Color(0xFF0A1222))
+        ..setJavaScriptMode(JavaScriptMode.unrestricted);
+      if (!Platform.isMacOS) {
+        ctrl.setBackgroundColor(const Color(0xFF0A1222));
+      }
+      ctrl
         ..addJavaScriptChannel(
           'MeerkatMapChannel',
           onMessageReceived: (JavaScriptMessage msg) {

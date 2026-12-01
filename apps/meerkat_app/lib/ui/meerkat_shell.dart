@@ -14,6 +14,7 @@ import '../core/hub_client.dart';
 import '../core/managed_config.dart';
 import '../core/models.dart';
 import '../core/store_billing_service.dart';
+import 'fleet_map_view.dart';
 
 class MeerkatShell extends StatefulWidget {
   const MeerkatShell({super.key});
@@ -38,6 +39,12 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   String? _deviceClassFilter;
   List<NodeSummary> _nodes = const [];
   List<AlertItem> _alerts = const [];
+  List<GeofenceZoneSummary> _geofences = const [];
+  String _mapStyle = 'fiord';
+  double? _mapFocusLat;
+  double? _mapFocusLon;
+  int _mapFocusSeq = 0;
+  int _mapFitAllSeq = 0;
   List<EnterpriseFeatureStatus> _enterpriseFeatures = const [];
   List<StorePlanItem> _storePlans = const [];
   String _activeTier = 'community';
@@ -324,6 +331,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
         client.listNodes(deviceClass: _deviceClassFilter),
         client.listAlerts(),
         client.getLicenseFeatures(),
+        client.listGeofences(),
       ]);
       if (!mounted) return;
       final lic = results[2]
@@ -333,6 +341,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
         _alerts = results[1] as List<AlertItem>;
         _activeTier = lic.tier;
         _enterpriseFeatures = lic.enterprise;
+        _geofences = results[3] as List<GeofenceZoneSummary>;
       });
     } catch (e) {
       if (!mounted) return;
@@ -800,9 +809,10 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
       _signedInLabel = null;
       _nodes = const [];
       _alerts = const [];
+      _geofences = const [];
       _otpSent = false;
       _otpCodeCtrl.clear();
-      _selectedIndex = _isMonitorOnlyMode ? 0 : 3;
+      _selectedIndex = _isMonitorOnlyMode ? 0 : 4;
     });
     await _persistLocalConfig();
     if (!mounted) return;
@@ -1120,6 +1130,11 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
               label: 'Fleet',
             ),
             NavigationDestination(
+              icon: Icon(Icons.map_outlined),
+              selectedIcon: Icon(Icons.map),
+              label: 'Map',
+            ),
+            NavigationDestination(
               icon: Icon(Icons.notifications_outlined),
               selectedIcon: Icon(Icons.notifications_active),
               label: 'Alerts',
@@ -1143,6 +1158,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
           ]
         : [
             _buildFleetView(),
+            _buildMapView(),
             _buildAlertsView(),
             _constrainReadable(_buildThisDeviceView()),
             _constrainReadable(_buildConnectView(), maxWidth: 820),
@@ -1295,8 +1311,18 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                   ? '${loc.lat.toStringAsFixed(5)}, ${loc.lon.toStringAsFixed(5)}'
                       '${loc.accuracyM != null ? ' (±${loc.accuracyM!.round()}m)' : ''}'
                       '${loc.source != null ? ' · ${loc.source}' : ''}'
-                  : 'Enable opt-in location tracking or pin this device on the Geo Map.',
+                  : 'Enable opt-in location tracking on This Device or pin this device on the Geo Map.',
             ),
+            trailing: loc != null && !_isMonitorOnlyMode
+                ? TextButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).maybePop();
+                      _focusNodeOnMap(n, switchTab: true);
+                    },
+                    icon: const Icon(Icons.map_outlined, size: 18),
+                    label: const Text('Map'),
+                  )
+                : null,
           ),
         ),
         const SizedBox(height: 8),
@@ -1456,7 +1482,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                 leading: const Icon(Icons.warning_amber_rounded),
                 title: Text(_error!),
                 trailing: TextButton(
-                  onPressed: () => setState(() => _selectedIndex = 3),
+                  onPressed: () => setState(() => _selectedIndex = 4),
                   child: const Text('Configure'),
                 ),
               ),
@@ -1556,6 +1582,317 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                     );
                   },
                 ),
+        ),
+      ],
+    );
+  }
+
+  void _focusNodeOnMap(NodeSummary node, {bool switchTab = false}) {
+    final loc = node.lastLocation;
+    setState(() {
+      _selectedNodeId = node.nodeId;
+      if (loc != null) {
+        _mapFocusLat = loc.lat;
+        _mapFocusLon = loc.lon;
+        _mapFocusSeq++;
+      }
+      if (switchTab && !_isMonitorOnlyMode) {
+        _selectedIndex = 1;
+      }
+    });
+  }
+
+  List<NodeSummary> _buildMapNodesList() {
+    final list = List<NodeSummary>.from(_nodes);
+    final localLoc = _agent.lastLocation;
+    if (localLoc != null) {
+      final idx = list.indexWhere((n) => n.nodeId == _agent.nodeId);
+      if (idx == -1) {
+        list.insert(
+          0,
+          NodeSummary(
+            nodeId: _agent.nodeId,
+            hostname: _agent.displayHostname,
+            deviceClass: EmbeddedDeviceAgent.detectDeviceClass(),
+            platform: EmbeddedDeviceAgent.detectPlatform(),
+            clientGroup: _config.clientGroup,
+            status: 'ONLINE',
+            cpuUsagePct: 0,
+            ramUsagePct: 0,
+            load1: 0,
+            lastLocation: localLoc,
+          ),
+        );
+      } else if (list[idx].lastLocation == null) {
+        final existing = list[idx];
+        list[idx] = NodeSummary(
+          nodeId: existing.nodeId,
+          hostname: existing.hostname,
+          deviceClass: existing.deviceClass,
+          platform: existing.platform,
+          arch: existing.arch,
+          clientGroup: existing.clientGroup,
+          status: existing.status,
+          lastSeen: existing.lastSeen,
+          cpuUsagePct: existing.cpuUsagePct,
+          ramUsagePct: existing.ramUsagePct,
+          load1: existing.load1,
+          batteryPct: existing.batteryPct,
+          containersRunning: existing.containersRunning,
+          containersTotal: existing.containersTotal,
+          lastLocation: localLoc,
+        );
+      }
+    }
+    return list;
+  }
+
+  Widget _buildMapView() {
+    final allNodes = _buildMapNodesList();
+    final locatedNodes =
+        allNodes.where((n) => n.lastLocation != null).toList();
+    final unlocatedCount = allNodes.length - locatedNodes.length;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    Widget buildControlsBar() {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Chip(
+              avatar: const Icon(Icons.location_on, size: 16),
+              label: Text(
+                '${locatedNodes.length} located'
+                '${_geofences.isNotEmpty ? ' · ${_geofences.length} zones' : ''}',
+              ),
+              visualDensity: VisualDensity.compact,
+            ),
+            FilledButton.tonalIcon(
+              onPressed: _locating
+                  ? null
+                  : () async {
+                      if (!_agent.includeLocation) {
+                        await _toggleLocationTracking(true);
+                      } else {
+                        await _refreshGpsFix(requestPermission: true);
+                      }
+                      final loc = _agent.lastLocation;
+                      if (mounted && loc != null) {
+                        setState(() {
+                          _selectedNodeId = _agent.nodeId;
+                          _mapFocusLat = loc.lat;
+                          _mapFocusLon = loc.lon;
+                          _mapFocusSeq++;
+                        });
+                      }
+                    },
+              icon: const Icon(Icons.my_location, size: 17),
+              label: Text(_locating ? 'Locating…' : 'Locate This Device'),
+            ),
+            if (locatedNodes.isNotEmpty)
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _mapFitAllSeq++),
+                icon: const Icon(Icons.fit_screen, size: 17),
+                label: const Text('Fit All'),
+              ),
+            OutlinedButton.icon(
+              onPressed: _loading ? null : _refreshAll,
+              icon: const Icon(Icons.refresh, size: 17),
+              label: const Text('Refresh'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget buildMapWidget() {
+      return FleetMapView(
+        nodes: locatedNodes,
+        geofences: _geofences,
+        mapStyle: _mapStyle,
+        selectedNodeId: _selectedNodeId,
+        focusLat: _mapFocusLat,
+        focusLon: _mapFocusLon,
+        focusSeq: _mapFocusSeq,
+        fitAllSeq: _mapFitAllSeq,
+        onToggleStyle: () {
+          setState(() {
+            _mapStyle = _mapStyle == 'fiord' ? 'liberty' : 'fiord';
+          });
+        },
+        onSelectNode: (node) => _focusNodeOnMap(node),
+      );
+    }
+
+    Widget buildLocationsList() {
+      if (locatedNodes.isEmpty) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.location_off_outlined, size: 42),
+                const SizedBox(height: 10),
+                const Text(
+                  'No device locations reported yet',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Tap "Locate This Device" above (or enable Opt-in device location tracking in This Device) to pin devices on this map.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return ListView.builder(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+        itemCount: locatedNodes.length + (unlocatedCount > 0 ? 1 : 0),
+        itemBuilder: (context, idx) {
+          if (idx == locatedNodes.length) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(
+                '$unlocatedCount other fleet device${unlocatedCount == 1 ? '' : 's'} without GPS coordinates yet.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+            );
+          }
+          final n = locatedNodes[idx];
+          final loc = n.lastLocation!;
+          final selected = _selectedNodeId == n.nodeId;
+          final statusColor = n.status == 'ONLINE'
+              ? const Color(0xFF10B981)
+              : n.status == 'STALE'
+                  ? const Color(0xFFF59E0B)
+                  : const Color(0xFF94A3B8);
+          final subtitleParts = <String>[
+            if (loc.zone != null && loc.zone!.isNotEmpty) 'Place: ${loc.zone}',
+            '${loc.lat.toStringAsFixed(4)}, ${loc.lon.toStringAsFixed(4)}'
+                '${loc.accuracyM != null ? ' (±${loc.accuracyM!.round()}m)' : ''}',
+            if (n.batteryPct != null) '${n.batteryPct!.round()}% batt',
+          ];
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(
+                color: selected
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant.withValues(alpha: 0.4),
+                width: selected ? 1.6 : 1,
+              ),
+            ),
+            child: ListTile(
+              leading: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  CircleAvatar(
+                    backgroundColor: statusColor.withValues(alpha: 0.16),
+                    child: Icon(
+                      n.deviceClass == 'mobile'
+                          ? Icons.smartphone
+                          : n.deviceClass == 'workstation'
+                              ? Icons.laptop_mac
+                              : Icons.dns,
+                      color: statusColor,
+                      size: 20,
+                    ),
+                  ),
+                  Positioned(
+                    right: -1,
+                    bottom: -1,
+                    child: Container(
+                      width: 11,
+                      height: 11,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: colorScheme.surface,
+                          width: 2,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              title: Text(
+                n.hostname,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                subtitleParts.join(' · '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.my_location, size: 18),
+              onTap: () => _focusNodeOnMap(n),
+            ),
+          );
+        },
+      );
+    }
+
+    return Column(
+      children: [
+        buildControlsBar(),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 820) {
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Row(
+                    children: [
+                      Expanded(flex: 3, child: buildMapWidget()),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          child: buildLocationsList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: buildMapWidget(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    flex: 4,
+                    child: buildLocationsList(),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ],
     );
