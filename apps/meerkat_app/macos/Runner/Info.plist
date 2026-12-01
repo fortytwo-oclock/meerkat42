@@ -32,6 +32,8 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSLocationUsageDescription</key>
 	<string>OpenMeerkat optionally reports workstation location only when device tracking is enabled.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>OpenMeerkat optionally reports workstation location only when device tracking is enabled.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

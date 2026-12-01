@@ -2683,6 +2683,7 @@ class _CircleAppShellState extends State<CircleAppShell> {
   Widget _buildCircleSettingsTab(CircleDetail circle) {
     final locPerm = _bgStatus?.locationPermission ?? '';
     final alwaysOk = locPerm == 'always' || locPerm == 'granted';
+    final isMac = Platform.isMacOS;
 
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -2693,53 +2694,70 @@ class _CircleAppShellState extends State<CircleAppShell> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Phone Location Health',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                Text(
+                  isMac ? 'macOS Location Health' : 'Phone Location Health',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Keep these on so your family sees updated locations even when your phone screen is off.',
-                  style: TextStyle(fontSize: 13, color: Colors.white70),
+                Text(
+                  isMac
+                      ? 'Allow macOS Location Services so your family sees updated locations from this Mac.'
+                      : 'Keep these on so your family sees updated locations even when your phone screen is off.',
+                  style: const TextStyle(fontSize: 13, color: Colors.white70),
                 ),
                 const SizedBox(height: 12),
                 _TrustRow(
                   icon: alwaysOk ? Icons.check_circle : Icons.info_outline,
                   text: alwaysOk
-                      ? 'Location Access: Always On (works with screen off)'
-                      : 'Location Access: Tap below to allow "Always"',
+                      ? (isMac
+                          ? 'Location Access: Allowed (macOS CoreLocation)'
+                          : 'Location Access: Always On (works with screen off)')
+                      : (isMac
+                          ? 'Location Access: Click below to allow macOS Location Services'
+                          : 'Location Access: Tap below to allow "Always"'),
                 ),
-                const SizedBox(height: 8),
-                _TrustRow(
-                  icon: Icons.schedule,
-                  text: 'Last automatic update: ${_relativeTime(_bgStatus?.lastCheckinAt)}',
-                ),
+                if (!isMac) ...[
+                  const SizedBox(height: 8),
+                  _TrustRow(
+                    icon: Icons.schedule,
+                    text: 'Last automatic update: ${_relativeTime(_bgStatus?.lastCheckinAt)}',
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
                     OutlinedButton(
-                      onPressed: () => _bgService.requestLocationAlways(),
-                      child: const Text('Allow Always Location'),
+                      onPressed: () async {
+                        await _bgService.requestLocationAlways();
+                        final st = await _bgService.getStatus();
+                        if (mounted) setState(() => _bgStatus = st);
+                      },
+                      child: Text(isMac ? 'Allow Location' : 'Allow Always Location'),
                     ),
                     OutlinedButton(
                       onPressed: () => _bgService.openBatterySettings(),
-                      child: const Text('Keep Running in Background'),
+                      child: Text(
+                        isMac
+                            ? 'Open Location Settings'
+                            : 'Keep Running in Background',
+                      ),
                     ),
-                    FilledButton.tonal(
-                      onPressed: _busy
-                          ? null
-                          : () async {
-                              final r = await _bgService.sendBackgroundCheckinNow();
-                              final st = await _bgService.getStatus();
-                              if (mounted) setState(() => _bgStatus = st);
-                              _toast(r.ok
-                                  ? 'Test update succeeded! Your phone is ready.'
-                                  : r.message);
-                            },
-                      child: const Text('Send Test Update'),
-                    ),
+                    if (!isMac)
+                      FilledButton.tonal(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                final r = await _bgService.sendBackgroundCheckinNow();
+                                final st = await _bgService.getStatus();
+                                if (mounted) setState(() => _bgStatus = st);
+                                _toast(r.ok
+                                    ? 'Test update succeeded! Your phone is ready.'
+                                    : r.message);
+                              },
+                        child: const Text('Send Test Update'),
+                      ),
                   ],
                 ),
               ],

@@ -120,8 +120,25 @@ class NativeBackgroundLocationService {
       MethodChannel('com.openmeerkat.circle/location');
 
   bool get isMobile => Platform.isIOS || Platform.isAndroid;
+  bool get supportsLocation =>
+      Platform.isIOS || Platform.isAndroid || Platform.isMacOS;
 
   Future<NativeLocationStatus?> getStatus() async {
+    if (Platform.isMacOS) {
+      try {
+        final perm =
+            await _locChannel.invokeMethod<String>('getPermissionStatus');
+        final mapped = perm == 'authorized' ? 'granted' : (perm ?? 'not_determined');
+        return NativeLocationStatus(
+          monitoringEnabled: mapped == 'granted',
+          locationPermission: mapped,
+          backgroundRefresh: 'available',
+          batteryUnrestricted: true,
+        );
+      } catch (_) {
+        return null;
+      }
+    }
     if (!isMobile) return null;
     try {
       final raw = await _bgChannel.invokeMapMethod<String, dynamic>('getStatus');
@@ -157,6 +174,18 @@ class NativeBackgroundLocationService {
   }
 
   Future<void> requestLocationAlways() async {
+    if (Platform.isMacOS) {
+      try {
+        final res =
+            await _locChannel.invokeMethod<String>('requestPermission');
+        if (res == 'denied' ||
+            res == 'restricted' ||
+            res == 'services_disabled') {
+          await _locChannel.invokeMethod('openLocationSettings');
+        }
+      } catch (_) {}
+      return;
+    }
     if (!isMobile) return;
     try {
       await _bgChannel.invokeMethod('requestLocationAlways');
@@ -164,6 +193,12 @@ class NativeBackgroundLocationService {
   }
 
   Future<void> openBatterySettings() async {
+    if (Platform.isMacOS) {
+      try {
+        await _locChannel.invokeMethod('openLocationSettings');
+      } catch (_) {}
+      return;
+    }
     if (!isMobile) return;
     try {
       await _bgChannel.invokeMethod('openBatterySettings');
@@ -189,7 +224,7 @@ class NativeBackgroundLocationService {
   Future<({double lat, double lon, double? accuracyM})?> fetchCurrentGps({
     bool requestPermission = true,
   }) async {
-    if (!isMobile) return null;
+    if (!supportsLocation) return null;
     try {
       final raw = await _locChannel.invokeMapMethod<String, dynamic>(
         'requestAndGetLocation',

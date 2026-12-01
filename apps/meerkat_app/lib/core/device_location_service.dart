@@ -10,8 +10,38 @@ class DeviceLocationService {
   static const MethodChannel _channel =
       MethodChannel('com.fortytwooclock.meerkat/location');
 
+  bool get isSupported =>
+      Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+
+  Future<String?> getPermissionStatus() async {
+    if (!Platform.isMacOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('getPermissionStatus');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> requestPermission() async {
+    if (!Platform.isMacOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('requestPermission');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> openLocationSettings() async {
+    if (!Platform.isMacOS) return false;
+    try {
+      return (await _channel.invokeMethod<bool>('openLocationSettings')) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<DeviceLocation?> fetchLocation({bool requestPermission = false}) async {
-    if (!Platform.isAndroid && !Platform.isIOS) return null;
+    if (!isSupported) return null;
     try {
       final raw = await _channel.invokeMapMethod<String, dynamic>(
         'requestAndGetLocation',

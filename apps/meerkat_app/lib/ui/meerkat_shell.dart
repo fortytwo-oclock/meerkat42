@@ -58,6 +58,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   bool _checkinBusy = false;
   bool _monitoringDesired = false;
   BackgroundMonitorStatus? _bgStatus;
+  String? _macLocationPerm;
   String? _locationStatus;
   String? _signedInLabel;
   String? _error;
@@ -128,6 +129,14 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
   }
 
   Future<void> _refreshBackgroundStatus() async {
+    if (Platform.isMacOS) {
+      final perm = await _locationService.getPermissionStatus();
+      if (mounted && perm != null) {
+        setState(() {
+          _macLocationPerm = perm;
+        });
+      }
+    }
     if (!_bgMonitor.isSupported) return;
     final st = await _bgMonitor.getStatus();
     if (mounted && st != null) {
@@ -1629,7 +1638,25 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
           );
         }
       } else {
-        final settingsLabel = Platform.isIOS ? 'iOS Settings' : 'Android Settings';
+        if (!_locationService.isSupported) {
+          setState(() {
+            _locationStatus =
+                'Automatic GPS is supported on iOS, Android, and macOS. You can set a manual pin on the web Geo Map.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Automatic GPS is supported on iOS, Android, and macOS. Pin this device on the Hub Geo Map instead.',
+              ),
+            ),
+          );
+          return;
+        }
+        final settingsLabel = Platform.isMacOS
+            ? 'macOS System Settings → Privacy & Security → Location Services'
+            : Platform.isIOS
+                ? 'iOS Settings → Privacy & Security → Location Services'
+                : 'Android Settings → Apps → OpenMeerkat → Permissions';
         setState(() {
           _locationStatus =
               'Location unavailable — grant Location permission in $settingsLabel.';
@@ -1637,7 +1664,7 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Could not acquire GPS fix. Allow Location permission for OpenMeerkat in $settingsLabel.',
+              'Could not acquire location. Allow Location Services for OpenMeerkat in $settingsLabel.',
             ),
           ),
         );
@@ -1910,6 +1937,119 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
     );
   }
 
+  Widget _buildMacLocationPermissionsCard() {
+    final perm = _macLocationPerm ?? 'not_determined';
+    final isAuthorized = perm == 'authorized';
+    final isDenied = perm == 'denied' || perm == 'restricted';
+    final isServicesOff = perm == 'services_disabled';
+    final colorScheme = Theme.of(context).colorScheme;
+    final badgeColor =
+        isAuthorized ? const Color(0xFF10B981) : const Color(0xFFF59E0B);
+    final badgeText = isAuthorized
+        ? 'Allowed'
+        : isServicesOff
+            ? 'Services Off'
+            : isDenied
+                ? 'Permission Needed'
+                : 'Not Requested';
+
+    final subtitle = isAuthorized
+        ? 'Granted — macOS CoreLocation can include this Mac on your Fleet Geo Map.'
+        : isServicesOff
+            ? 'Location Services are turned off system-wide in macOS System Settings → Privacy & Security → Location Services.'
+            : isDenied
+                ? 'Denied — open macOS System Settings → Privacy & Security → Location Services and enable OpenMeerkat.'
+                : 'Click Allow to prompt macOS Location Services and register OpenMeerkat in System Settings → Privacy & Security → Location Services.';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.location_searching, size: 20),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'macOS Location Permissions',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                    border:
+                        Border.all(color: badgeColor.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: badgeColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (!isAuthorized && !isDenied && !isServicesOff)
+                  FilledButton.tonalIcon(
+                    onPressed: _locating
+                        ? null
+                        : () async {
+                            final next =
+                                await _locationService.requestPermission();
+                            if (mounted && next != null) {
+                              setState(() => _macLocationPerm = next);
+                            } else {
+                              await _refreshBackgroundStatus();
+                            }
+                            if (_agent.includeLocation &&
+                                _macLocationPerm == 'authorized') {
+                              await _refreshGpsFix(requestPermission: false);
+                            }
+                          },
+                    icon: const Icon(Icons.my_location, size: 18),
+                    label: const Text('Allow Location'),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await _locationService.openLocationSettings();
+                  },
+                  icon: const Icon(Icons.settings_outlined, size: 18),
+                  label: const Text('Open Location Settings'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _refreshBackgroundStatus,
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: const Text('Refresh'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildThisDeviceView() {
     final hw = EmbeddedDeviceAgent.collectHardwareSummary();
     final loc = _agent.lastLocation;
@@ -1942,7 +2082,9 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
               if (_agent.includeLocation)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: Row(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       FilledButton.tonalIcon(
                         onPressed: _locating
@@ -1951,12 +2093,23 @@ class _MeerkatShellState extends State<MeerkatShell> with WidgetsBindingObserver
                         icon: const Icon(Icons.my_location, size: 18),
                         label: Text(_locating ? 'Locating…' : 'Update GPS Now'),
                       ),
+                      if (Platform.isMacOS)
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              _locationService.openLocationSettings(),
+                          icon: const Icon(Icons.settings_outlined, size: 18),
+                          label: const Text('Location Settings'),
+                        ),
                     ],
                   ),
                 ),
             ],
           ),
         ),
+        if (Platform.isMacOS) ...[
+          const SizedBox(height: 8),
+          _buildMacLocationPermissionsCard(),
+        ],
         if (_bgMonitor.isSupported) ...[
           const SizedBox(height: 8),
           _buildBackgroundReadinessCard(),
