@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -160,11 +161,15 @@ class _FleetMapViewState extends State<FleetMapView> {
   Widget build(BuildContext context) {
     final ctrl = _controller;
     if (ctrl == null) {
-      return _FleetFallbackCanvas(
+      return _FleetTileMapCanvas(
         nodes: widget.nodes,
         geofences: widget.geofences,
         mapStyle: widget.mapStyle,
         selectedNodeId: widget.selectedNodeId,
+        focusLat: widget.focusLat,
+        focusLon: widget.focusLon,
+        focusSeq: widget.focusSeq,
+        fitAllSeq: widget.fitAllSeq,
         onToggleStyle: widget.onToggleStyle,
         onSelectNode: widget.onSelectNode,
       );
@@ -220,13 +225,21 @@ class _FleetMapViewState extends State<FleetMapView> {
   }
 }
 
-class _FleetFallbackCanvas extends StatelessWidget {
-  const _FleetFallbackCanvas({
+/// Interactive pure-Flutter Web Mercator street-tile map for Windows, Linux,
+/// and widget tests. Uses free OpenStreetMap/CARTO raster tiles (no API key)
+/// with pan, scroll-wheel & button zoom, Day/Night themes, accurate geofence
+/// circles, and clickable device pins.
+class _FleetTileMapCanvas extends StatefulWidget {
+  const _FleetTileMapCanvas({
     required this.nodes,
     required this.geofences,
     required this.mapStyle,
     required this.onToggleStyle,
     this.selectedNodeId,
+    this.focusLat,
+    this.focusLon,
+    this.focusSeq = 0,
+    this.fitAllSeq = 0,
     this.onSelectNode,
   });
 
@@ -234,15 +247,167 @@ class _FleetFallbackCanvas extends StatelessWidget {
   final List<GeofenceZoneSummary> geofences;
   final String mapStyle;
   final String? selectedNodeId;
+  final double? focusLat;
+  final double? focusLon;
+  final int focusSeq;
+  final int fitAllSeq;
   final VoidCallback onToggleStyle;
   final void Function(NodeSummary node)? onSelectNode;
 
   @override
+  State<_FleetTileMapCanvas> createState() => _FleetTileMapCanvasState();
+}
+
+class _FleetTileMapCanvasState extends State<_FleetTileMapCanvas> {
+  double _centerLat = 39.5;
+  double _centerLon = -98.35;
+  int _zoom = 4;
+  bool _hasAutoFitted = false;
+  int _lastFocusSeq = 0;
+  int _lastFitAllSeq = 0;
+  Size _viewportSize = const Size(800, 500);
+
+  @override
+  void initState() {
+    super.initState();
+    _fitAllIfAvailable(initial: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FleetTileMapCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_hasAutoFitted) {
+      _fitAllIfAvailable(initial: true);
+    }
+    if (widget.focusSeq != _lastFocusSeq &&
+        widget.focusLat != null &&
+        widget.focusLon != null) {
+      _lastFocusSeq = widget.focusSeq;
+      _centerLat = widget.focusLat!.clamp(-85.0, 85.0);
+      _centerLon = widget.focusLon!.clamp(-180.0, 180.0);
+      if (_zoom < 14) _zoom = 14;
+    }
+    if (widget.fitAllSeq != _lastFitAllSeq) {
+      _lastFitAllSeq = widget.fitAllSeq;
+      _fitAllIfAvailable(initial: false);
+    }
+  }
+
+  static double _lonToWorldX(double lon, int z) {
+    final worldPx = 256.0 * (1 << z);
+    return ((lon + 180.0) / 360.0) * worldPx;
+  }
+
+  static double _latToWorldY(double lat, int z) {
+    final clamped = lat.clamp(-85.05112878, 85.05112878);
+    final rad = clamped * math.pi / 180.0;
+    final worldPx = 256.0 * (1 << z);
+    final mercN = math.log(math.tan(rad) + 1.0 / math.cos(rad));
+    return (1.0 - mercN / math.pi) * 0.5 * worldPx;
+  }
+
+  static double _worldXToLon(double wx, int z) {
+    final worldPx = 256.0 * (1 << z);
+    var lon = (wx / worldPx) * 360.0 - 180.0;
+    while (lon > 180.0) {
+      lon -= 360.0;
+    }
+    while (lon < -180.0) {
+      lon += 360.0;
+    }
+    return lon;
+  }
+
+  static double _worldYToLat(double wy, int z) {
+    final worldPx = 256.0 * (1 << z);
+    final clampedY = wy.clamp(0.0, worldPx);
+    final n = math.pi - 2.0 * math.pi * (clampedY / worldPx);
+    final sinh = 0.5 * (math.exp(n) - math.exp(-n));
+    return (180.0 / math.pi * math.atan(sinh)).clamp(-85.05112878, 85.05112878);
+  }
+
+  Offset _project(double lat, double lon, Size size) {
+    final cx = _lonToWorldX(_centerLon, _zoom);
+    final cy = _latToWorldY(_centerLat, _zoom);
+    return Offset(
+      (_lonToWorldX(lon, _zoom) - cx) + size.width / 2,
+      (_latToWorldY(lat, _zoom) - cy) + size.height / 2,
+    );
+  }
+
+  void _fitAllIfAvailable({required bool initial}) {
+    final lats = <double>[];
+    final lons = <double>[];
+    for (final n in widget.nodes) {
+      if (n.lastLocation != null) {
+        lats.add(n.lastLocation!.lat);
+        lons.add(n.lastLocation!.lon);
+      }
+    }
+    for (final z in widget.geofences) {
+      lats.add(z.lat);
+      lons.add(z.lon);
+    }
+    if (lats.isEmpty) return;
+
+    _hasAutoFitted = true;
+    if (lats.length == 1) {
+      _centerLat = lats.first.clamp(-85.0, 85.0);
+      _centerLon = lons.first.clamp(-180.0, 180.0);
+      _zoom = 14;
+      return;
+    }
+
+    final minLat = lats.reduce(math.min);
+    final maxLat = lats.reduce(math.max);
+    final minLon = lons.reduce(math.min);
+    final maxLon = lons.reduce(math.max);
+    _centerLat = ((minLat + maxLat) / 2).clamp(-85.0, 85.0);
+    _centerLon = ((minLon + maxLon) / 2).clamp(-180.0, 180.0);
+
+    final targetW = math.max(200.0, _viewportSize.width - 120.0);
+    final targetH = math.max(160.0, _viewportSize.height - 120.0);
+    var bestZoom = 2;
+    for (var z = 15; z >= 2; z--) {
+      final dx = (_lonToWorldX(maxLon, z) - _lonToWorldX(minLon, z)).abs();
+      final dy = (_latToWorldY(minLat, z) - _latToWorldY(maxLat, z)).abs();
+      if (dx <= targetW && dy <= targetH) {
+        bestZoom = z;
+        break;
+      }
+    }
+    _zoom = bestZoom;
+  }
+
+  void _panBy(Offset delta) {
+    final cx = _lonToWorldX(_centerLon, _zoom) - delta.dx;
+    final cy = _latToWorldY(_centerLat, _zoom) - delta.dy;
+    setState(() {
+      _centerLon = _worldXToLon(cx, _zoom);
+      _centerLat = _worldYToLat(cy, _zoom);
+    });
+  }
+
+  void _stepZoom(int delta) {
+    final next = (_zoom + delta).clamp(2, 18);
+    if (next != _zoom) {
+      setState(() => _zoom = next);
+    }
+  }
+
+  String _tileUrl(int z, int x, int y, bool isDark) {
+    const subs = ['a', 'b', 'c', 'd'];
+    final s = subs[(x + y) % subs.length];
+    final theme = isDark ? 'dark_all' : 'rastertiles/voyager';
+    return 'https://$s.basemaps.cartocdn.com/$theme/$z/$x/$y.png';
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isDark = mapStyle != 'liberty';
-    final bg = isDark ? const Color(0xFF0A1222) : const Color(0xFFF0F4F8);
+    final isDark = widget.mapStyle != 'liberty';
+    final bg = isDark ? const Color(0xFF0A1222) : const Color(0xFFE9EEF4);
     final border = isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1);
-    final located = nodes.where((n) => n.lastLocation != null).toList();
+    final located = widget.nodes.where((n) => n.lastLocation != null).toList();
 
     return Container(
       decoration: BoxDecoration(
@@ -251,302 +416,452 @@ class _FleetFallbackCanvas extends StatelessWidget {
         border: Border.all(color: border),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return CustomPaint(
-                  painter: _FleetGridPainter(
-                    nodes: located,
-                    geofences: geofences,
-                    isDark: isDark,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.biggest;
+          _viewportSize = size;
+          final nTiles = 1 << _zoom;
+          final cx = _lonToWorldX(_centerLon, _zoom);
+          final cy = _latToWorldY(_centerLat, _zoom);
+          final topLeftX = cx - size.width / 2;
+          final topLeftY = cy - size.height / 2;
+          final minTx = (topLeftX / 256.0).floor();
+          final maxTx = ((topLeftX + size.width) / 256.0).floor();
+          final minTy = (topLeftY / 256.0).floor().clamp(0, nTiles - 1);
+          final maxTy =
+              ((topLeftY + size.height) / 256.0).floor().clamp(0, nTiles - 1);
+
+          final tileWidgets = <Widget>[];
+          for (var tx = minTx; tx <= maxTx; tx++) {
+            final wrappedTx = ((tx % nTiles) + nTiles) % nTiles;
+            final left = tx * 256.0 - topLeftX;
+            for (var ty = minTy; ty <= maxTy; ty++) {
+              final top = ty * 256.0 - topLeftY;
+              final url = _tileUrl(_zoom, wrappedTx, ty, isDark);
+              tileWidgets.add(
+                Positioned(
+                  left: left,
+                  top: top,
+                  width: 256,
+                  height: 256,
+                  child: Image.network(
+                    url,
+                    width: 256,
+                    height: 256,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    headers: const {
+                      'User-Agent': 'OpenMeerkat/1.0 (+https://openmeerkat.com)',
+                    },
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
-                  child: _FallbackPinOverlay(
-                    size: constraints.biggest,
-                    nodes: located,
-                    geofences: geofences,
-                    selectedNodeId: selectedNodeId,
-                    isDark: isDark,
-                    onSelectNode: onSelectNode,
+                ),
+              );
+            }
+          }
+
+          return Listener(
+            onPointerSignal: (event) {
+              if (event is PointerScrollEvent) {
+                if (event.scrollDelta.dy < 0) {
+                  _stepZoom(1);
+                } else if (event.scrollDelta.dy > 0) {
+                  _stepZoom(-1);
+                }
+              }
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanUpdate: (details) => _panBy(details.delta),
+              onDoubleTap: () => _stepZoom(1),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _TileBackdropGridPainter(isDark: isDark),
+                    ),
                   ),
-                );
-              },
-            ),
-          ),
-          Positioned(
-            top: 12,
-            right: 12,
-            child: Material(
-              color: isDark
-                  ? const Color(0xE60D1321)
-                  : const Color(0xE6FFFFFF),
-              borderRadius: BorderRadius.circular(999),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(999),
-                onTap: onToggleStyle,
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isDark ? Icons.dark_mode : Icons.light_mode,
-                        size: 15,
-                        color: const Color(0xFF10B981),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        isDark ? 'Night Map' : 'Day Map',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ...tileWidgets,
+                  if (widget.geofences.isNotEmpty)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _GeofenceOverlayPainter(
+                            geofences: widget.geofences,
+                            zoom: _zoom,
+                            project: (lat, lon) => _project(lat, lon, size),
+                          ),
                         ),
                       ),
-                    ],
+                    ),
+                  for (final n in located)
+                    Builder(
+                      builder: (_) {
+                        final loc = n.lastLocation!;
+                        final pos = _project(loc.lat, loc.lon, size);
+                        if (pos.dx < -80 ||
+                            pos.dx > size.width + 80 ||
+                            pos.dy < -80 ||
+                            pos.dy > size.height + 80) {
+                          return const SizedBox.shrink();
+                        }
+                        final isSelected = n.nodeId == widget.selectedNodeId;
+                        final dotColor = n.status == 'ONLINE'
+                            ? const Color(0xFF10B981)
+                            : n.status == 'STALE'
+                                ? const Color(0xFFF59E0B)
+                                : const Color(0xFF94A3B8);
+                        final pinBg = n.deviceClass == 'mobile'
+                            ? const Color(0xFF0EA5E9)
+                            : n.deviceClass == 'workstation'
+                                ? const Color(0xFF6366F1)
+                                : const Color(0xFF10B981);
+                        final pillText = (loc.zone != null &&
+                                loc.zone!.isNotEmpty)
+                            ? '${n.hostname} · ${loc.zone}'
+                            : n.hostname;
+                        return Positioned(
+                          left: pos.dx - 64,
+                          top: pos.dy - 36,
+                          width: 128,
+                          child: GestureDetector(
+                            onTap: () => widget.onSelectNode?.call(n),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    Container(
+                                      width: isSelected ? 40 : 34,
+                                      height: isSelected ? 40 : 34,
+                                      decoration: BoxDecoration(
+                                        color: pinBg,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? const Color(0xFF34D399)
+                                              : Colors.white,
+                                          width: isSelected ? 3 : 2,
+                                        ),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x73000000),
+                                            blurRadius: 10,
+                                            offset: Offset(0, 3),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Icon(
+                                        n.deviceClass == 'mobile'
+                                            ? Icons.smartphone
+                                            : n.deviceClass == 'workstation'
+                                                ? Icons.laptop_mac
+                                                : Icons.dns,
+                                        color: Colors.white,
+                                        size: isSelected ? 20 : 17,
+                                      ),
+                                    ),
+                                    Positioned(
+                                      right: -1,
+                                      bottom: -1,
+                                      child: Container(
+                                        width: 11,
+                                        height: 11,
+                                        decoration: BoxDecoration(
+                                          color: dotColor,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: const Color(0xFF070B14),
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    if (n.batteryPct != null)
+                                      Positioned(
+                                        top: -7,
+                                        right: -12,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                            vertical: 1,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF0F172A),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            border: Border.all(
+                                              color: const Color(0xFF334155),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            '${n.batteryPct!.round()}%',
+                                            style: const TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFFE2E8F0),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? const Color(0xE60D1321)
+                                        : const Color(0xE6FFFFFF),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? const Color(0xFF34D399)
+                                          : (isDark
+                                              ? Colors.white24
+                                              : const Color(0xFFCBD5E1)),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    pillText,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  // Top-right Day/Night toggle
+                  Positioned(
+                    top: 12,
+                    right: 12,
+                    child: Material(
+                      color: isDark
+                          ? const Color(0xE60D1321)
+                          : const Color(0xE6FFFFFF),
+                      borderRadius: BorderRadius.circular(999),
+                      elevation: 3,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: widget.onToggleStyle,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isDark ? Icons.dark_mode : Icons.light_mode,
+                                size: 15,
+                                color: const Color(0xFF10B981),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                isDark ? 'Night Map' : 'Day Map',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  // Top-left Zoom controls (+ / -)
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: Material(
+                      color: isDark
+                          ? const Color(0xE60D1321)
+                          : const Color(0xE6FFFFFF),
+                      borderRadius: BorderRadius.circular(10),
+                      elevation: 3,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(10),
+                            ),
+                            onTap: () => _stepZoom(1),
+                            child: Padding(
+                              padding: const EdgeInsets.all(7),
+                              child: Icon(
+                                Icons.add,
+                                size: 18,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 24,
+                            height: 1,
+                            color: isDark
+                                ? Colors.white12
+                                : const Color(0xFFE2E8F0),
+                          ),
+                          InkWell(
+                            borderRadius: const BorderRadius.vertical(
+                              bottom: Radius.circular(10),
+                            ),
+                            onTap: () => _stepZoom(-1),
+                            child: Padding(
+                              padding: const EdgeInsets.all(7),
+                              child: Icon(
+                                Icons.remove,
+                                size: 18,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Bottom-right tile attribution
+                  Positioned(
+                    right: 8,
+                    bottom: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xB30D1321)
+                            : const Color(0xCCFFFFFF),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '© OpenStreetMap · CARTO',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          color: isDark
+                              ? Colors.white60
+                              : const Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (located.isEmpty && widget.geofences.isEmpty)
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xD90D1321)
+                              : const Color(0xE6FFFFFF),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          'No device locations reported yet.\nEnable opt-in location on This Device to see pins here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: isDark
+                                ? Colors.white70
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ),
-          if (located.isEmpty && geofences.isEmpty)
-            Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xD90D1321) : Colors.white70,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'No device locations reported yet.\nEnable opt-in location on This Device to see pins here.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: isDark ? Colors.white70 : const Color(0xFF334155),
-                  ),
-                ),
-              ),
-            ),
-        ],
+          );
+        },
       ),
     );
   }
 }
 
-class _MapBounds {
-  _MapBounds(this.minLat, this.maxLat, this.minLon, this.maxLon);
+class _TileBackdropGridPainter extends CustomPainter {
+  _TileBackdropGridPainter({required this.isDark});
 
-  final double minLat;
-  final double maxLat;
-  final double minLon;
-  final double maxLon;
-
-  factory _MapBounds.from(
-    List<NodeSummary> nodes,
-    List<GeofenceZoneSummary> zones,
-  ) {
-    final lats = <double>[];
-    final lons = <double>[];
-    for (final n in nodes) {
-      if (n.lastLocation != null) {
-        lats.add(n.lastLocation!.lat);
-        lons.add(n.lastLocation!.lon);
-      }
-    }
-    for (final z in zones) {
-      lats.add(z.lat);
-      lons.add(z.lon);
-    }
-    if (lats.isEmpty) {
-      return _MapBounds(37.70, 37.85, -122.52, -122.35);
-    }
-    var minLat = lats.reduce(math.min);
-    var maxLat = lats.reduce(math.max);
-    var minLon = lons.reduce(math.min);
-    var maxLon = lons.reduce(math.max);
-    final padLat = math.max((maxLat - minLat) * 0.28, 0.012);
-    final padLon = math.max((maxLon - minLon) * 0.28, 0.012);
-    return _MapBounds(
-      minLat - padLat,
-      maxLat + padLat,
-      minLon - padLon,
-      maxLon + padLon,
-    );
-  }
-
-  Offset project(double lat, double lon, Size size) {
-    final x = ((lon - minLon) / math.max(1e-6, maxLon - minLon)) * size.width;
-    final y = (1 - (lat - minLat) / math.max(1e-6, maxLat - minLat)) * size.height;
-    return Offset(
-      x.clamp(28.0, math.max(28.0, size.width - 28.0)),
-      y.clamp(28.0, math.max(28.0, size.height - 28.0)),
-    );
-  }
-}
-
-class _FleetGridPainter extends CustomPainter {
-  _FleetGridPainter({
-    required this.nodes,
-    required this.geofences,
-    required this.isDark,
-  });
-
-  final List<NodeSummary> nodes;
-  final List<GeofenceZoneSummary> geofences;
   final bool isDark;
 
   @override
   void paint(Canvas canvas, Size size) {
     final gridPaint = Paint()
       ..color = (isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1))
-          .withValues(alpha: 0.5)
+          .withValues(alpha: 0.45)
       ..strokeWidth = 1;
-
     for (var i = 1; i < 6; i++) {
       final x = (size.width / 6) * i;
       final y = (size.height / 6) * i;
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
+  }
 
-    final bounds = _MapBounds.from(nodes, geofences);
+  @override
+  bool shouldRepaint(covariant _TileBackdropGridPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
+}
+
+class _GeofenceOverlayPainter extends CustomPainter {
+  _GeofenceOverlayPainter({
+    required this.geofences,
+    required this.zoom,
+    required this.project,
+  });
+
+  final List<GeofenceZoneSummary> geofences;
+  final int zoom;
+  final Offset Function(double lat, double lon) project;
+
+  @override
+  void paint(Canvas canvas, Size size) {
     final fillPaint = Paint()
-      ..color = const Color(0xFF10B981).withValues(alpha: 0.14)
+      ..color = const Color(0xFF10B981).withValues(alpha: 0.16)
       ..style = PaintingStyle.fill;
     final strokePaint = Paint()
-      ..color = const Color(0xFF10B981).withValues(alpha: 0.7)
-      ..strokeWidth = 1.6
+      ..color = const Color(0xFF10B981).withValues(alpha: 0.78)
+      ..strokeWidth = 1.8
       ..style = PaintingStyle.stroke;
 
     for (final z in geofences) {
-      final c = bounds.project(z.lat, z.lon, size);
-      canvas.drawCircle(c, 30, fillPaint);
-      canvas.drawCircle(c, 30, strokePaint);
+      final c = project(z.lat, z.lon);
+      final metersPerPx =
+          156543.03392 * math.cos(z.lat * math.pi / 180.0) / (1 << zoom);
+      final rPx = (z.radiusM / math.max(0.01, metersPerPx)).clamp(10.0, 280.0);
+      canvas.drawCircle(c, rPx, fillPaint);
+      canvas.drawCircle(c, rPx, strokePaint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _FleetGridPainter oldDelegate) =>
-      oldDelegate.nodes != nodes ||
-      oldDelegate.geofences != geofences ||
-      oldDelegate.isDark != isDark;
-}
-
-class _FallbackPinOverlay extends StatelessWidget {
-  const _FallbackPinOverlay({
-    required this.size,
-    required this.nodes,
-    required this.geofences,
-    required this.isDark,
-    this.selectedNodeId,
-    this.onSelectNode,
-  });
-
-  final Size size;
-  final List<NodeSummary> nodes;
-  final List<GeofenceZoneSummary> geofences;
-  final String? selectedNodeId;
-  final bool isDark;
-  final void Function(NodeSummary node)? onSelectNode;
-
-  @override
-  Widget build(BuildContext context) {
-    final bounds = _MapBounds.from(nodes, geofences);
-    return Stack(
-      children: [
-        for (final n in nodes)
-          if (n.lastLocation != null)
-            Builder(
-              builder: (_) {
-                final pos = bounds.project(
-                  n.lastLocation!.lat,
-                  n.lastLocation!.lon,
-                  size,
-                );
-                final isSelected = n.nodeId == selectedNodeId;
-                final dotColor = n.status == 'ONLINE'
-                    ? const Color(0xFF10B981)
-                    : n.status == 'STALE'
-                        ? const Color(0xFFF59E0B)
-                        : const Color(0xFF94A3B8);
-                return Positioned(
-                  left: pos.dx - 44,
-                  top: pos.dy - 26,
-                  child: GestureDetector(
-                    onTap: () => onSelectNode?.call(n),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: isSelected ? 38 : 32,
-                          height: isSelected ? 38 : 32,
-                          decoration: BoxDecoration(
-                            color: dotColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white,
-                              width: isSelected ? 3 : 2,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x66000000),
-                                blurRadius: 8,
-                                offset: Offset(0, 3),
-                              ),
-                            ],
-                          ),
-                          child: Icon(
-                            n.deviceClass == 'mobile'
-                                ? Icons.smartphone
-                                : n.deviceClass == 'workstation'
-                                    ? Icons.laptop_mac
-                                    : Icons.dns,
-                            color: Colors.white,
-                            size: isSelected ? 20 : 17,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xE60D1321)
-                                : const Color(0xE6FFFFFF),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: isSelected
-                                  ? const Color(0xFF10B981)
-                                  : Colors.white24,
-                            ),
-                          ),
-                          child: Text(
-                            n.hostname,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? Colors.white
-                                  : const Color(0xFF0F172A),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-      ],
-    );
-  }
+  bool shouldRepaint(covariant _GeofenceOverlayPainter oldDelegate) => true;
 }
 
 String _buildFleetMapHtml(String initialStyle) {
